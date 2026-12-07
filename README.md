@@ -1,6 +1,6 @@
 # Enciphered Finance
 
-Sealed-position perpetuals on Elysium (Kinetiq, chain 99901). Traders go long or short on BTC, ETH and SOL with up to 50x against a USDC liquidity pool. Prices are RedStone signed prices, verified on-chain. While a position is open, its side, size, leverage and liquidation price are not visible on-chain.
+Sealed-position perpetuals on Elysium (Kinetiq, chain 99901). Live at https://www.encipheredfinance.xyz, contract [`0x10f736D560A5a1E4CDa63e895F1BD4C2Edfa4D14`](https://elysium.kinetiq.xyz/explorer/address/0x10f736D560A5a1E4CDa63e895F1BD4C2Edfa4D14) (deploy block 19561106, owner: company wallet). Traders go long or short on BTC, ETH and SOL with up to 50x against a USDC liquidity pool. Prices are RedStone signed prices, verified on-chain. While a position is open, its side, size, leverage and liquidation price are not visible on-chain.
 
 > **Unaudited.** Margin per position (1,000 USDC) and pool size (100,000 USDC) are capped in the contract until an independent audit is done. Do not raise the caps before then.
 
@@ -91,7 +91,7 @@ After changing `scripts/*-entry.js`, run `npm run build:vendor` and bump the `?v
 
 ## Deploy to Elysium mainnet
 
-**From the browser (no tools needed):** open `/deploy` on the site (e.g. https://encipheredfinance.vercel.app/deploy), connect the deploying wallet on Elysium, tick the confirmation and press Deploy. The wallet signs each step: deploy, three markets, and an ownership offer to the company wallet (skipped if the company wallet deploys). The page then links to the app on the new contract, can seed the pool, and shows an **Accept ownership** button when the company wallet connects. Progress is saved in the browser, so a rejected step can be resumed. After changing the contract, run `npm run build:deploy` to refresh `web/artifacts/bytecode.json`.
+**From the browser (no tools needed):** open `/deploy` on the site (e.g. https://www.encipheredfinance.xyz/deploy), connect the deploying wallet on Elysium, tick the confirmation and press Deploy. The wallet signs each step: deploy, three markets, and an ownership offer to the company wallet (skipped if the company wallet deploys). The page then links to the app on the new contract, can seed the pool, and shows an **Accept ownership** button when the company wallet connects. Progress is saved in the browser, so a rejected step can be resumed. After changing the contract, run `npm run build:deploy` to refresh `web/artifacts/bytecode.json`.
 
 **From the command line:**
 
