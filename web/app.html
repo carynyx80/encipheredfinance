@@ -116,7 +116,6 @@ td.note{text-align:center;color:var(--mute);font-family:var(--sans);padding:22px
 
 <main>
   <div class="banner warn" id="bannerDeploy"></div>
-  <div class="banner warn show" id="bannerRisk"><span>Unaudited contracts. Deposits are capped while the code is reviewed. Leveraged trading can lose your whole margin.</span></div>
   <div class="banner" id="bannerNet"></div>
 
   <div class="term">
@@ -208,7 +207,7 @@ td.note{text-align:center;color:var(--mute);font-family:var(--sans);padding:22px
     </div>
   </div>
 
-  <p class="foot">Prices are Hyperliquid's oracle price, signed every 10 seconds by Enciphered Finance's price signer and checked on-chain against its key. That key is trusted: whoever controls it could sign a false price, so only deposit what you are prepared to trust the operator with. Every open and close fills at the first signed price after the order lands, so nobody can pick a price they already know. Closing reveals the position and starts a challenge window: if the oracle crossed your liquidation price while the position was open, anyone can prove it and the margin goes to the pool. Positions must be closed within 14 days or the margin is forfeited.</p>
+  <p class="foot">Prices are Hyperliquid's oracle price, signed every 10 seconds by Enciphered Finance's price signer and checked on-chain against its key. Every open and close fills at the first signed price after the order lands, so nobody can pick a price they already know. Closing reveals the position and starts a challenge window: if the oracle crossed your liquidation price while the position was open, anyone can prove it and the margin goes to the pool. Positions must be closed within 14 days or the margin is forfeited.</p>
 </main>
 
 <script type="module" src="js/app.js"></script>

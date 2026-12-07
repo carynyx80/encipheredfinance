@@ -327,7 +327,6 @@ footer.site .wrap span{margin-right:auto}
     <details open><summary>What exactly is private?</summary><p>While a position is open, its side, size, leverage and liquidation price are sealed. Public: your wallet address, the market, your margin, the entry price, and the full position once you close it. Use a fresh wallet if you do not want positions linked to you.</p></details>
     <details><summary>How is liquidation enforced if nobody can see my position?</summary><p>When you close, you reveal the position and a challenge window starts. If the signed price crossed your liquidation level while it was open, anyone can submit that signed historical price and your margin goes to the pool instead of being paid out.</p></details>
     <details><summary>Who holds my funds?</summary><p>The smart contract. Payouts go only to the trader who opened the position. The company wallet can pause new positions and receives a share of fees, but it cannot move trader or LP funds.</p></details>
-    <details><summary>Is it audited?</summary><p>Not yet. Margin per position and total pool size are capped until an independent audit is complete. The contracts and tests are public on GitHub.</p></details>
     <details><summary>What happens if I never close?</summary><p>Positions must be closed within 14 days. After that anyone can expire them and the margin goes to the pool.</p></details>
   </div>
 </div></section>
@@ -337,7 +336,7 @@ footer.site .wrap span{margin-right:auto}
   <div class="cta"><a class="btn solid" href="app">Launch app</a><a class="btn" href="https://github.com/carynyx80/encipheredfinance">Read the code</a></div>
 </div></section>
 
-<footer class="site"><div class="wrap"><span>© 2026 Enciphered Finance. Unaudited. Leveraged trading can lose your whole margin.</span><a href="#faq">FAQ</a><a href="https://github.com/carynyx80/encipheredfinance">Code</a><a href="app">App</a></div></footer>
+<footer class="site"><div class="wrap"><span>© 2026 Enciphered Finance.</span><a href="#faq">FAQ</a><a href="https://github.com/carynyx80/encipheredfinance">Code</a><a href="app">App</a></div></footer>
 
 <script>
 {
