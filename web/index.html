@@ -170,16 +170,16 @@ footer.site .wrap span{margin-right:auto}
     <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="23" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 11h12" stroke="currentColor" stroke-width="1.5"/><path d="M7 15.5h7" stroke="currentColor" stroke-width="1.5" opacity=".45"/></svg>
     Enciphered Finance
   </a>
-  <div class="links"><a href="#how">How it works</a><a href="#terminal">Terminal</a><a href="#faq" class="keep">FAQ</a><a href="#faq">Docs</a></div>
-  <a class="btn solid" href="#terminal">Launch app</a>
+  <div class="links"><a href="#how">How it works</a><a href="#terminal">Demo</a><a href="#faq" class="keep">FAQ</a><a href="https://github.com/carynyx80/encipheredfinance">Code</a></div>
+  <a class="btn solid" href="app">Launch app</a>
 </div></nav>
 
 <header class="band hero" id="top"><div class="wrap">
   <div class="hero-top">
-    <h1>Trade perps at 500x. Keep the position to yourself.</h1>
+    <h1>Trade perps at 50x. Keep the position to yourself.</h1>
     <div>
-      <p class="lead">Orders are sealed in your browser before they leave it. The market sees that a trade filled, never your side, size, leverage or liquidation price.</p>
-      <div class="cta"><a class="btn solid" href="#terminal">Start trading</a><a class="btn" href="#how">How privacy works</a></div>
+      <p class="lead">Positions are sealed in your browser before they reach the chain. While a position is open, nobody can see its side, size, leverage or liquidation price, so nobody can hunt it.</p>
+      <div class="cta"><a class="btn solid" href="app">Start trading</a><a class="btn" href="#how">How privacy works</a></div>
     </div>
   </div>
 
@@ -187,22 +187,22 @@ footer.site .wrap span{margin-right:auto}
     <article class="ticket">
       <header><b>Your order</b><span class="tag">Decrypted locally</span></header>
       <div id="tkMine"></div>
-      <footer><span class="dot"></span>Filled in batch 48,213 at the oracle price</footer>
+      <footer><span class="dot"></span>Opened at the Chainlink price on Arbitrum</footer>
     </article>
     <article class="ticket pub">
       <header><b>What the market sees</b><span class="tag">On-chain</span></header>
       <div id="tkPub"></div>
-      <footer><span class="dot"></span>A fill happened. Nothing else is published.</footer>
+      <footer><span class="dot"></span>Market, margin and entry are public. The rest is sealed until you close.</footer>
     </article>
   </div>
 
   <div class="stats">
-    <div><b>500x</b><span>Max leverage</span></div>
-    <div><b>0</b><span>Positions published</span></div>
-    <div><b>~400 ms</b><span>Batch interval</span></div>
-    <div><b>0.02%</b><span>Taker fee</span></div>
+    <div><b>50x</b><span>Max leverage</span></div>
+    <div><b>0</b><span>Open positions readable</span></div>
+    <div><b>USDC</b><span>Collateral, on Arbitrum</span></div>
+    <div><b>0.05%</b><span>Trade fee</span></div>
   </div>
-  <p class="note">Sample figures and simulated prices throughout this page.</p>
+  <p class="note">Sample order above. The demo terminal below runs on simulated prices; the live app uses Chainlink.</p>
 </div></header>
 
 <section class="band paper" id="leverage"><div class="wrap lev">
@@ -210,9 +210,9 @@ footer.site .wrap span{margin-right:auto}
     <h2>High leverage means a small move decides everything.</h2>
     <p class="lead">Drag the slider. The shaded bands are where a long or a short is liquidated, and they close in fast as leverage climbs.</p>
     <div>
-      <div class="big" id="levOut">100x</div>
+      <div class="big" id="levOut">25x</div>
       <label for="levR" class="lead" style="font-size:15px">Leverage</label>
-      <input class="range" id="levR" type="range" min="5" max="500" step="5" value="100">
+      <input class="range" id="levR" type="range" min="2" max="50" step="1" value="25">
     </div>
     <p class="lev-status" id="levStatus"></p>
   </div>
@@ -222,7 +222,7 @@ footer.site .wrap span{margin-right:auto}
 <section class="band" id="terminal"><div class="wrap">
   <div class="term-head">
     <div><h2>A terminal you already know.</h2></div>
-    <p class="lead">Order book, candles, isolated margin, market and limit orders. Place a simulated order below and flip the public view to see what everyone else gets.</p>
+    <div><p class="lead" style="margin-bottom:16px">This demo runs on simulated prices. Place an order and flip the public view to see what everyone else gets. The live app trades against the pool at Chainlink prices.</p><a class="btn solid" href="app">Open the live app</a></div>
   </div>
 
   <div class="term">
@@ -231,34 +231,34 @@ footer.site .wrap span{margin-right:auto}
       <div class="kv">Mark<b id="kMark"></b></div>
       <div class="kv">24h change<b id="kChg"></b></div>
       <div class="kv">24h volume<b id="kVol"></b></div>
-      <div class="kv">Funding / 1h<b id="kFund"></b></div>
+      <div class="kv">Borrow / 1h<b id="kFund"></b></div>
     </div>
     <div class="t-grid">
       <div class="chart" id="chartBox"><canvas id="cv" aria-label="Price chart, 1 minute candles"></canvas></div>
-      <div class="book"><h4>Order book</h4><div id="asks"></div><div class="spread" id="spread"></div><div id="bids"></div></div>
+      <div class="book"><h4>Market depth (demo)</h4><div id="asks"></div><div class="spread" id="spread"></div><div id="bids"></div></div>
       <form class="form" id="form">
-        <h4>Isolated margin</h4>
+        <h4>Isolated margin · demo</h4>
         <div class="seg" role="group" aria-label="Side">
           <button type="button" class="l" id="bLong" aria-pressed="true">Long</button>
           <button type="button" class="s" id="bShort" aria-pressed="false">Short</button>
         </div>
         <div class="fld">
           <label for="size"><span>Size (USD)</span><span>Balance $10,000</span></label>
-          <input id="size" type="number" inputmode="decimal" min="0" step="100" value="50000">
+          <input id="size" type="number" inputmode="decimal" min="0" step="100" value="20000">
           <div class="pct" id="pct"><button type="button" data-p=".25">25%</button><button type="button" data-p=".5">50%</button><button type="button" data-p=".75">75%</button><button type="button" data-p="1">Max</button></div>
         </div>
         <div class="fld">
-          <label for="lev"><span>Leverage</span><span class="mono" id="levV">50x</span></label>
-          <input id="lev" type="range" min="1" max="500" value="50">
+          <label for="lev"><span>Leverage</span><span class="mono" id="levV">20x</span></label>
+          <input id="lev" type="range" min="1" max="50" value="20">
         </div>
         <div class="est">
           <div>Margin<b id="eMargin"></b></div>
           <div>Est. liquidation<b id="eLiq"></b></div>
           <div>Trading fee<b id="eFee"></b></div>
-          <div>Relayer fee<b>$0.10</b></div>
+          <div>Borrow fee<b>0.01%/h</b></div>
         </div>
         <button class="seal" type="submit" id="sealBtn">Seal and send long</button>
-        <p class="fine" id="formMsg">Fills at the oracle price in the next batch, within 0.5% slippage.</p>
+        <p class="fine" id="formMsg">Demo only. In the live app the liquidity pool takes the other side at the Chainlink price.</p>
       </form>
     </div>
     <div class="pos">
@@ -272,22 +272,22 @@ footer.site .wrap span{margin-right:auto}
 </div></section>
 
 <section class="band" id="how" style="padding-top:0"><div class="wrap">
-  <h2>Sealed, batched, settled.</h2>
+  <h2>Sealed, held, revealed.</h2>
   <div class="steps">
     <div class="step">
       <svg viewBox="0 0 300 150" aria-hidden="true"><rect x="40" y="18" width="220" height="118" rx="10" fill="#16161a" stroke="#2c2c33"/><circle cx="58" cy="33" r="3.5" fill="#3a3a42"/><circle cx="70" cy="33" r="3.5" fill="#3a3a42"/><rect x="95" y="58" width="110" height="62" rx="6" fill="#ecebe6"/><path d="M95 62l55 32 55-32" fill="none" stroke="#0a0a0b" stroke-width="2"/><circle cx="150" cy="96" r="11" fill="#0a0a0b"/><path d="M146 96h8M150 92v8" stroke="#ecebe6" stroke-width="2"/></svg>
       <h3>Seal in the browser</h3>
-      <p>Side, size and leverage are encrypted on your device with a key only your wallet can derive.</p>
+      <p>Side and size become a hash commitment on your device. A copy encrypted to your wallet goes on-chain, so any device can recover it.</p>
     </div>
     <div class="step">
       <svg viewBox="0 0 300 150" aria-hidden="true"><g fill="#ecebe6"><rect x="40" y="40" width="70" height="44" rx="5" opacity=".35"/><rect x="52" y="52" width="70" height="44" rx="5" opacity=".6"/><rect x="64" y="64" width="70" height="44" rx="5"/></g><path d="M150 86h50" stroke="#55555c" stroke-width="2" stroke-dasharray="4 5"/><path d="M196 80l8 6-8 6" fill="none" stroke="#55555c" stroke-width="2"/><rect x="214" y="44" width="50" height="84" rx="8" fill="none" stroke="#ecebe6" stroke-width="2"/><path d="M224 62h30M224 76h30M224 90h30M224 104h18" stroke="#55555c" stroke-width="2"/></svg>
-      <h3>A relayer batches them</h3>
-      <p>The relayer submits sealed orders on your behalf, so no wallet is linked to a direction or a size.</p>
+      <h3>The pool takes the other side</h3>
+      <p>Your margin is locked in the contract and the USDC liquidity pool is your counterparty. Nobody can read your direction or size.</p>
     </div>
     <div class="step">
       <svg viewBox="0 0 300 150" aria-hidden="true"><g stroke="#2c2c33" fill="#16161a"><rect x="30" y="50" width="60" height="60" rx="6"/><rect x="120" y="50" width="60" height="60" rx="6" stroke="#ecebe6"/><rect x="210" y="50" width="60" height="60" rx="6"/></g><path d="M90 80h30M180 80h30" stroke="#3a3a42" stroke-width="2"/><path d="M134 92l10-12 9 7 14-17" fill="none" stroke="#35c27f" stroke-width="2.5"/><circle cx="150" cy="28" r="8" fill="none" stroke="#ecebe6" stroke-width="2"/><path d="M150 36v14" stroke="#ecebe6" stroke-width="2"/></svg>
-      <h3>Settled at the oracle price</h3>
-      <p>Matching and margin checks run on-chain against a public price feed. Balances stay encrypted.</p>
+      <h3>Reveal to close</h3>
+      <p>Closing reveals the position and pays out at the Chainlink price after a short window in which anyone can prove a missed liquidation.</p>
     </div>
   </div>
 </div></section>
@@ -295,9 +295,9 @@ footer.site .wrap span{margin-right:auto}
 <section class="band" style="padding-top:0"><div class="wrap">
   <h2>Who it is built for</h2>
   <div class="aud">
-    <div><h3>Directional traders</h3><p>Go long or short with up to 500x. Your liquidation price is never public, so nobody can hunt it.</p></div>
-    <div><h3>Trading desks</h3><p>Build and unwind size quietly. The book sees fills, not your inventory or your next order.</p></div>
-    <div><h3>Crypto and FX traders</h3><p>One collateral balance covers BTC, ETH and euro pairs. No bridging, no second account.</p></div>
+    <div><h3>Directional traders</h3><p>Go long or short with up to 50x. Your liquidation price stays sealed while you hold, so nobody can hunt it.</p></div>
+    <div><h3>Trading desks</h3><p>Build and unwind size quietly. The chain sees margin going in, not your direction or how big you are.</p></div>
+    <div><h3>Multi-market traders</h3><p>One USDC balance covers BTC, ETH and SOL perps, all priced by Chainlink.</p></div>
     <div><h3>Traders new to on-chain</h3><p>The privacy you expect from a broker, with self-custody and on-chain settlement.</p></div>
   </div>
 </div></section>
@@ -309,20 +309,20 @@ footer.site .wrap span{margin-right:auto}
     <p>Enciphered Finance keeps that off the book. Settlement is still on-chain and verifiable; only the details that make you a target stay sealed.</p>
   </div>
   <div>
-    <details open><summary>What does private mean here?</summary><p>Side, size, leverage, entry and liquidation price are encrypted. Public data is limited to the market, the batch, and the fact that it settled.</p></details>
-    <details><summary>How can leverage reach 500x?</summary><p>Isolated margin with fast batched settlement and an oracle mark price. At 500x a 0.2% move against you uses your whole margin, so liquidation happens near 0.18%.</p></details>
-    <details><summary>Who holds my funds?</summary><p>You do. Collateral sits in a smart contract that only releases it to your wallet or to settle your own losses.</p></details>
-    <details><summary>What does the relayer see?</summary><p>Only ciphertext and a fee payment. It cannot read or change an order, and you can submit directly if you prefer.</p></details>
-    <details><summary>Is this live?</summary><p>No. This page is a design prototype: prices, the order book and fills are simulated in your browser.</p></details>
+    <details open><summary>What exactly is private?</summary><p>While a position is open, its side, size, leverage and liquidation price are sealed. Public: your wallet address, the market, your margin, the entry price, and the full position once you close it. Use a fresh wallet if you do not want positions linked to you.</p></details>
+    <details><summary>How is liquidation enforced if nobody can see my position?</summary><p>When you close, you reveal the position and a challenge window starts. If the Chainlink price crossed your liquidation level while it was open, anyone can submit that price round and your margin goes to the pool instead of being paid out.</p></details>
+    <details><summary>Who holds my funds?</summary><p>The smart contract. Payouts go only to the trader who opened the position. The company wallet can pause new positions and receives a share of fees, but it cannot move trader or LP funds.</p></details>
+    <details><summary>Is it audited?</summary><p>Not yet. Margin per position and total pool size are capped until an independent audit is complete. The contracts and tests are public on GitHub.</p></details>
+    <details><summary>What happens if I never close?</summary><p>Positions must be closed within 14 days. After that anyone can expire them and the margin goes to the pool.</p></details>
   </div>
 </div></section>
 
 <section class="band close"><div class="wrap">
   <h2>Trade without showing your hand.</h2>
-  <div class="cta"><a class="btn solid" href="#terminal">Launch app</a><a class="btn" href="#how">Read the docs</a></div>
+  <div class="cta"><a class="btn solid" href="app">Launch app</a><a class="btn" href="https://github.com/carynyx80/encipheredfinance">Read the code</a></div>
 </div></section>
 
-<footer class="site"><div class="wrap"><span>© 2026 Enciphered Finance. Prototype, not financial software.</span><a href="#faq">FAQ</a><a href="#how">Docs</a><a href="#terminal">Terminal</a></div></footer>
+<footer class="site"><div class="wrap"><span>© 2026 Enciphered Finance. Unaudited. Leveraged trading can lose your whole margin.</span><a href="#faq">FAQ</a><a href="https://github.com/carynyx80/encipheredfinance">Code</a><a href="app">App</a></div></footer>
 
 <script>
 {
@@ -335,16 +335,16 @@ const usd = v => '$' + fmt(v);
 const gauss = () => Math.sqrt(-2*Math.log(1-Math.random())) * Math.cos(2*Math.PI*Math.random());
 
 /* hero tickets */
-const ticket = [['Market','BTC-PERP',1],['Side','Long'],['Size','$250,000.00'],['Leverage','200x'],['Entry','96,412.50'],['Liquidation','95,978.64'],['Collateral','$1,250.00']];
+const ticket = [['Market','BTC-PERP',1],['Side','Long'],['Size','$50,000.00'],['Leverage','40x'],['Entry','46,590.00',1],['Liquidation','45,541.73'],['Collateral','$1,250.00',1]];
 $('tkMine').innerHTML = ticket.map(([k,v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
 $('tkPub').innerHTML = ticket.map(([k,v,o]) => `<div class="row${o?' open':''}"><span>${k}</span><span data-n="${o?0:Math.max(8,v.length+2)}">${o?v:junk(v.length+2)}</span></div>`).join('');
 const pubCells = [...document.querySelectorAll('#tkPub [data-n]')].filter(e => +e.dataset.n);
 
 /* markets */
 const M = {
-  BTC:{name:'BTC-PERP', p:96420, d:1, tick:1, vol:.0009, v:'$412.6M', f:.0011},
-  ETH:{name:'ETH-PERP', p:3612.4, d:2, tick:.1, vol:.0012, v:'$188.2M', f:.0008},
-  SOL:{name:'SOL-PERP', p:212.38, d:3, tick:.01, vol:.0016, v:'$61.9M', f:-.0004}
+  BTC:{name:'BTC-PERP', p:46590, d:1, tick:1, vol:.0009, v:'$412.6M', f:.0011},
+  ETH:{name:'ETH-PERP', p:1455.5, d:2, tick:.1, vol:.0012, v:'$188.2M', f:.0008},
+  SOL:{name:'SOL-PERP', p:60.9, d:3, tick:.01, vol:.0016, v:'$61.9M', f:-.0004}
 };
 for (const k in M) {
   const m = M[k]; let p = m.p; m.c = [];
@@ -416,7 +416,7 @@ function renderHead() {
   $('kChg').textContent = (ch>=0?'+':'') + (ch*100).toFixed(2) + '%';
   $('kChg').style.color = ch >= 0 ? 'var(--long)' : 'var(--short)';
   $('kVol').textContent = m.v;
-  $('kFund').textContent = (m.f>=0?'+':'') + (m.f).toFixed(4) + '%';
+  $('kFund').textContent = '0.0100%';
 }
 
 /* order form */
@@ -451,7 +451,7 @@ $('form').onsubmit = e => {
   if (size/lev > BAL) { $('formMsg').textContent = `Margin ${usd(size/lev)} is more than your $10,000 balance. Lower the size or raise leverage.`; return; }
   const entry = m.p * (1 + side*.0002);
   positions.unshift({id:nextId++, k:cur, side, size, lev, entry, liq:liqOf(entry, side, lev)});
-  $('formMsg').textContent = `Sealed ${m.name} ${side>0?'long':'short'} filled in the next batch. Only you can read it.`;
+  $('formMsg').textContent = `Sealed ${m.name} ${side>0?'long':'short'} opened in the demo. Only you can read it.`;
   renderPos();
 };
 $('pubView').onchange = () => renderPos();

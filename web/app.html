@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trade · Enciphered Finance</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0a0a0b;--panel:#111113;--panel2:#16161a;--line:#24242a;--ink:#ecebe6;--mute:#8d8d93;--long:#35c27f;--short:#ef5b68;--warn:#e8b04a;--sans:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"Geist Mono",ui-monospace,Menlo,monospace}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+button{font-family:var(--sans)}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.mono{font-family:var(--mono)}
+.up{color:var(--long)}.dn{color:var(--short)}.mute{color:var(--mute)}
+nav{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 85%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav .in{display:flex;align-items:center;gap:16px;min-height:60px;padding:0 max(2vw,16px)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:500;text-decoration:none;font-size:16px}
+.sp{margin-left:auto}
+.chip{font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:999px;color:var(--mute);white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:0 16px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 14px var(--sans);cursor:pointer;white-space:nowrap}
+.btn.solid{background:var(--ink);color:#0a0a0b;border-color:var(--ink)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+main{padding:16px max(2vw,16px) 40px;max-width:1500px;margin:0 auto}
+.banner{border:1px solid var(--line);border-radius:12px;padding:12px 16px;margin-bottom:12px;font-size:14px;display:none;gap:12px;align-items:center;flex-wrap:wrap}
+.banner.show{display:flex}
+.banner.warn{border-color:color-mix(in srgb,var(--warn) 50%,var(--line));background:color-mix(in srgb,var(--warn) 7%,var(--bg))}
+.term{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.bar{display:flex;align-items:center;gap:22px;padding:10px 14px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.mkts{display:flex;gap:4px;flex-wrap:wrap}
+.mkts button{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid transparent;background:none;color:var(--mute);font:500 14px var(--sans);cursor:pointer}
+.mkts button[aria-pressed=true]{background:var(--panel2);border-color:var(--line);color:var(--ink)}
+.kv{display:flex;flex-direction:column;font-size:12.5px;color:var(--mute)}
+.kv b{font:500 14px var(--mono);color:var(--ink);white-space:nowrap}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 260px 320px}
+.chart{position:relative;min-height:440px;border-right:1px solid var(--line)}
+.chart canvas{position:absolute;inset:0;width:100%;height:100%}
+.chart .empty{position:absolute;inset:0;display:grid;place-items:center;color:var(--mute);font-size:14px;text-align:center;padding:20px}
+.chart .empty[hidden],[hidden]{display:none}
+.side{border-right:1px solid var(--line);display:flex;flex-direction:column}
+h4{margin:0;padding:10px 12px;font:500 13px var(--sans);color:var(--mute);border-bottom:1px solid var(--line)}
+.stat{display:flex;justify-content:space-between;padding:6px 12px;font-size:13px;color:var(--mute)}
+.stat b{font:500 13px var(--mono);color:var(--ink);white-space:nowrap}
+.meter{height:6px;border-radius:3px;background:var(--panel2);margin:4px 12px 10px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--ink)}
+.feed{font:12.5px var(--mono);flex:1;overflow:auto;max-height:300px}
+.feed div{display:grid;grid-template-columns:1fr auto auto;gap:10px;padding:4px 12px;border-top:1px solid #1b1b20}
+.feed span:nth-child(2){color:var(--mute)}
+.tabs{display:grid;grid-template-columns:1fr 1fr;border-bottom:1px solid var(--line)}
+.tabs button{min-height:42px;border:0;background:none;color:var(--mute);font:500 14px var(--sans);cursor:pointer;border-bottom:2px solid transparent}
+.tabs button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--ink)}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:12px 12px 0}
+.seg button{min-height:42px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--mute);font:500 15px var(--sans);cursor:pointer}
+.seg button[aria-pressed=true].l{background:var(--long);border-color:var(--long);color:#05170e}
+.seg button[aria-pressed=true].s{background:var(--short);border-color:var(--short);color:#1f0508}
+.fld{padding:12px 12px 0}
+.fld label{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-bottom:6px}
+.fld input[type=number]{width:100%;min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:9px;color:var(--ink);font:16px var(--mono);padding:0 12px}
+.fld input[type=range]{width:100%;accent-color:var(--ink);height:30px}
+.pct{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.pct button{min-height:32px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--mute);font:13px var(--sans);cursor:pointer}
+.est{padding:10px 12px 0;font-size:13px}
+.est div{display:flex;justify-content:space-between;padding:3px 0;color:var(--mute)}
+.est b{font:500 13px var(--mono);color:var(--ink)}
+.go{display:block;width:calc(100% - 24px);margin:14px 12px 0;min-height:46px;border-radius:10px;border:0;background:var(--ink);color:#0a0a0b;font:600 15px var(--sans);cursor:pointer}
+.go:disabled{opacity:.45;cursor:not-allowed}
+.msg{padding:10px 12px 14px;font-size:13px;color:var(--mute);line-height:1.45;min-height:2.9em}
+.msg.err{color:var(--short)}
+.dev{display:flex;gap:6px;padding:0 12px 12px;flex-wrap:wrap}
+.dev button{min-height:32px;padding:0 10px;border-radius:8px;border:1px dashed var(--line);background:none;color:var(--mute);font:13px var(--sans);cursor:pointer}
+.pos{border-top:1px solid var(--line)}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;flex-wrap:wrap}
+.ph h3{margin:0;font:500 14px var(--sans)}
+.toggle{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);cursor:pointer}
+.toggle input{width:18px;height:18px;accent-color:var(--ink)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{font:500 12.5px var(--sans);color:var(--mute);text-align:right;padding:8px 14px;border-top:1px solid var(--line);white-space:nowrap}
+td{font-family:var(--mono);text-align:right;padding:9px 14px;border-top:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td button{background:none;border:1px solid var(--line);color:var(--ink);border-radius:7px;min-height:30px;padding:0 10px;font:13px var(--sans);cursor:pointer}
+td.note{text-align:center;color:var(--mute);font-family:var(--sans);padding:22px}
+.badge{font:12px var(--sans);padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--mute)}
+.foot{color:var(--mute);font-size:13px;margin-top:14px;line-height:1.6}
+@media(max-width:1100px){.grid{grid-template-columns:minmax(0,1fr) 320px}.chart{grid-column:1/-1;border-right:0;border-bottom:1px solid var(--line);min-height:340px}}
+@media(max-width:640px){.grid{grid-template-columns:minmax(0,1fr)}.side{border-right:0;border-bottom:1px solid var(--line)}.hide-s{display:none}}
+</style>
+</head>
+<body>
+<nav><div class="in">
+  <a class="logo" href="./" aria-label="Enciphered Finance home">
+    <svg width="24" height="24" viewBox="0 0 26 26" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="23" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 11h12" stroke="currentColor" stroke-width="1.5"/><path d="M7 15.5h7" stroke="currentColor" stroke-width="1.5" opacity=".45"/></svg>
+    <span class="hide-s">Enciphered Finance</span>
+  </a>
+  <span class="chip sp" id="netChip">Loading…</span>
+  <button class="btn solid" id="connect" type="button">Connect wallet</button>
+</div></nav>
+
+<main>
+  <div class="banner warn" id="bannerDeploy"></div>
+  <div class="banner warn show" id="bannerRisk"><span>Unaudited contracts. Deposits are capped while the code is reviewed. Leveraged trading can lose your whole margin.</span></div>
+  <div class="banner" id="bannerNet"></div>
+
+  <div class="term">
+    <div class="bar">
+      <div class="mkts" id="mkts" role="group" aria-label="Market"></div>
+      <div class="kv">Oracle price<b id="kPrice">—</b></div>
+      <div class="kv">Updated<b id="kAge">—</b></div>
+      <div class="kv">Max leverage<b id="kLev">—</b></div>
+      <div class="kv">Free liquidity<b id="kFree">—</b></div>
+    </div>
+    <div class="grid">
+      <div class="chart" id="chartBox"><canvas id="cv" aria-label="Chainlink price history"></canvas><div class="empty" id="chartEmpty">Loading Chainlink price history…</div></div>
+
+      <div class="side">
+        <h4>Liquidity pool</h4>
+        <div class="stat">Pool assets<b id="pAssets">—</b></div>
+        <div class="stat">Reserved for open positions<b id="pRes">—</b></div>
+        <div class="meter"><i id="pMeter" style="width:0%"></i></div>
+        <div class="stat">Trader margin held<b id="pMargin">—</b></div>
+        <div class="stat">Trade fee<b id="pFee">—</b></div>
+        <div class="stat">Borrow fee / hour<b id="pBorrow">—</b></div>
+        <div class="stat">Challenge window<b id="pWin">—</b></div>
+        <h4 style="border-top:1px solid var(--line)">Recent opens, as everyone sees them</h4>
+        <div class="feed" id="feed"><div><span class="mute">No opens yet</span></div></div>
+      </div>
+
+      <div>
+        <div class="tabs" role="tablist">
+          <button role="tab" aria-selected="true" id="tTrade" type="button">Trade</button>
+          <button role="tab" aria-selected="false" id="tPool" type="button">Provide liquidity</button>
+        </div>
+
+        <form id="trade">
+          <div class="seg" role="group" aria-label="Side">
+            <button type="button" class="l" id="bLong" aria-pressed="true">Long</button>
+            <button type="button" class="s" id="bShort" aria-pressed="false">Short</button>
+          </div>
+          <div class="fld">
+            <label for="margin"><span>Margin (USDC)</span><span id="bal">Balance —</span></label>
+            <input id="margin" type="number" inputmode="decimal" min="0" step="1" value="100">
+            <div class="pct" id="pct"><button type="button" data-p=".25">25%</button><button type="button" data-p=".5">50%</button><button type="button" data-p=".75">75%</button><button type="button" data-p="1">Max</button></div>
+          </div>
+          <div class="fld">
+            <label for="lev"><span>Leverage</span><span class="mono" id="levV">10x</span></label>
+            <input id="lev" type="range" min="1" max="50" value="10">
+          </div>
+          <div class="est">
+            <div>Position size<b id="eSize">—</b></div>
+            <div>Est. liquidation<b id="eLiq">—</b></div>
+            <div>Fees if closed within 1h<b id="eFee">—</b></div>
+            <div>Max payout<b id="eCap">—</b></div>
+          </div>
+          <button class="go" type="submit" id="goTrade">Connect wallet</button>
+          <p class="msg" id="tMsg">Side and size are sealed in your browser. The chain sees the market and your margin.</p>
+          <div class="dev" id="dev" hidden>
+            <button type="button" id="faucet">Mint 10,000 test USDC</button>
+            <button type="button" data-mv="-0.02">Oracle −2%</button>
+            <button type="button" data-mv="0.01">Oracle +1%</button>
+          </div>
+        </form>
+
+        <form id="pool" hidden>
+          <div class="est" style="padding-top:12px">
+            <div>Your shares value<b id="lValue">—</b></div>
+            <div>Withdrawal requested<b id="lReq">—</b></div>
+            <div>Cooldown<b id="lCool">—</b></div>
+          </div>
+          <div class="fld">
+            <label for="lpAmt"><span>Deposit (USDC)</span><span id="bal2">Balance —</span></label>
+            <input id="lpAmt" type="number" inputmode="decimal" min="0" step="1" value="1000">
+          </div>
+          <button class="go" type="submit" id="goDeposit">Deposit</button>
+          <button class="go" type="button" id="goRequest" style="background:none;color:var(--ink);border:1px solid var(--line)">Request full withdrawal</button>
+          <button class="go" type="button" id="goWithdraw" style="background:none;color:var(--ink);border:1px solid var(--line)">Withdraw</button>
+          <p class="msg" id="lMsg">LPs are the counterparty to every trade. Each open position reserves up to 9× its margin from the pool.</p>
+        </form>
+      </div>
+    </div>
+
+    <div class="pos">
+      <div class="ph">
+        <h3>Your positions</h3>
+        <label class="toggle"><input type="checkbox" id="pubView"> Show what the chain sees</label>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>#</th><th>Market</th><th>Side</th><th>Size</th><th>Margin</th><th>Entry</th><th>Liq.</th><th>PnL</th><th>Status</th><th></th></tr></thead>
+        <tbody id="posBody"><tr><td class="note" colspan="10">Connect a wallet to see your positions.</td></tr></tbody>
+      </table></div>
+    </div>
+  </div>
+
+  <p class="foot">Prices come from Chainlink and settle at the oracle price. Closing reveals the position and starts a challenge window: if the oracle crossed your liquidation price while the position was open, anyone can prove it and the margin goes to the pool. Positions must be closed within 14 days or the margin is forfeited.</p>
+</main>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

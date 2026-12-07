@@ -1,0 +1,9 @@
+{
+  "name": "encipheredfinance-keeper",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": { "start": "node keeper.mjs" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "viem": "2.21.55" }
+}

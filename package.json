@@ -1,15 +1,19 @@
 {
   "name": "encipheredfinance",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Enciphered Finance landing page and simulated private perps terminal",
+  "description": "Enciphered Finance: sealed-position perpetuals on Arbitrum",
+  "type": "module",
   "scripts": {
-    "start": "serve . -l tcp://0.0.0.0:${PORT:-3000}"
-  },
-  "dependencies": {
-    "serve": "14.2.4"
+    "start": "node scripts/server.mjs",
+    "build:vendor": "esbuild scripts/viem-entry.js --bundle --format=esm --minify --outfile=web/vendor/viem.js",
+    "test:contracts": "cd contracts && forge test"
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0",
+    "viem": "2.21.55"
   }
 }
