@@ -73,6 +73,13 @@ You need ETH on Arbitrum for gas in the deployer wallet. Use a hardware wallet (
 4. In `web/js/config.js`, set `perps` and `deployBlock` for chain 42161. Commit and push; Vercel and Railway redeploy.
 5. Run the keeper (below).
 
+## Deploy to Elysium (Kinetiq, chain 99901)
+
+Supported in the code, not deployed yet: **Elysium has no live price oracle** (no Chainlink, Pyth or RedStone feeds; the HyperCore market-data precompile is scheduled for a later ArbOS upgrade). The contract needs Chainlink-compatible feeds with round history to price trades and prove liquidations.
+
+- Testnet (99801), with mock USDC and prices: `forge script script/DeployTestnet.s.sol --rpc-url https://testnet-rpc.elysium.kinetiq.xyz --broadcast --ledger`, then set `perps` for 99801 in `web/js/config.js` and open `/app?chain=99801`.
+- Mainnet, once feeds exist: `BTC_FEED=.. ETH_FEED=.. SOL_FEED=.. forge script script/DeployElysium.s.sol --rpc-url https://rpc.elysium.kinetiq.xyz --broadcast --ledger`. It uses Kinetiq's canonical USDC `0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65` and refuses to run if a feed is missing or stale. Gas is paid in HYPE.
+
 ## Keeper on Railway
 
 Create a second service from this repo with:

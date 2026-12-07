@@ -21,7 +21,7 @@ const net = NETWORKS[chainId];
 const chain = defineChain({
   id: chainId,
   name: net.name,
-  nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 },
+  nativeCurrency: { name: net.nativeSymbol || 'Ether', symbol: net.nativeSymbol || 'ETH', decimals: 18 },
   rpcUrls: { default: { http: [net.rpc] } },
   blockExplorers: net.explorer ? { default: { name: 'Explorer', url: net.explorer } } : undefined,
   contracts: net.multicall3 ? { multicall3: { address: net.multicall3 } } : undefined,
@@ -192,7 +192,7 @@ async function connect() {
       if (cur !== chainId) {
         try { await window.ethereum.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: toHex(chainId) }] }); }
         catch (e) {
-          if (e.code === 4902) await window.ethereum.request({ method: 'wallet_addEthereumChain', params: [{ chainId: toHex(chainId), chainName: net.name, rpcUrls: [net.rpc], nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, blockExplorerUrls: net.explorer ? [net.explorer] : undefined }] });
+          if (e.code === 4902) await window.ethereum.request({ method: 'wallet_addEthereumChain', params: [{ chainId: toHex(chainId), chainName: net.name, rpcUrls: [net.rpc], nativeCurrency: { name: net.nativeSymbol || 'Ether', symbol: net.nativeSymbol || 'ETH', decimals: 18 }, blockExplorerUrls: net.explorer ? [net.explorer] : undefined }] });
           else throw e;
         }
       }
