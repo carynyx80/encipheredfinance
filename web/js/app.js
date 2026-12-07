@@ -68,7 +68,9 @@ function errText(e) {
     try { const { errorName } = decodeErrorResult({ abi: perpsAbi, data: raw }); return ERROR_TEXT[errorName] || errorName; } catch { /* unknown error */ }
   }
   if (e instanceof BaseError) return e.shortMessage || e.message;
-  return e?.message || String(e);
+  const msg = e?.message || String(e);
+  if (msg.includes('redstone-primary-prod')) return "RedStone's price servers did not answer. Check your connection and try again.";
+  return msg;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
