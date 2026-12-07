@@ -1,17 +1,16 @@
-// End-to-end check of the RedStone payload path against a local chain:
-// real signed packages, real on-chain signature verification (EncipheredPerpsLocal).
+// End-to-end check of the signed price path against a local chain:
+// real signed packages from the price signer, real on-chain signature verification (EncipheredPerpsLocal: 2 of 3 Anvil keys).
 //
 // Needs: anvil on :8545, `node scripts/local-oracle.mjs` on :4401, and script/DeployLocal.s.sol deployed.
-//   node scripts/test-redstone-local.mjs
+//   node scripts/test-e2e-local.mjs
 import {
   createPublicClient, createWalletClient, http, parseAbi, encodeFunctionData, keccak256, encodeAbiParameters,
   toHex, hexToBytes, bytesToHex, decodeErrorResult,
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { foundry } from 'viem/chains';
-import sdk from '@redstone-finance/sdk';
 import { PERPS_ABI, ERC20_ABI, S, makeCore } from '../web/js/core.js';
-import { makeOracle, LOCAL_SIGNERS, fillTimestamp } from '../web/js/oracle.js';
+import { makeOracle, encodePackage, fillTimestamp } from '../web/js/oracle.js';
 
 const PERPS = process.env.PERPS || '0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512';
 const ORACLE = 'http://localhost:4401';
@@ -22,7 +21,7 @@ const bob = privateKeyToAccount('0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca87
 
 const pub = createPublicClient({ chain: foundry, transport: http() });
 const wallet = (account) => createWalletClient({ account, chain: foundry, transport: http() });
-const oracle = makeOracle(sdk, { urls: [ORACLE], signers: LOCAL_SIGNERS });
+const oracle = makeOracle({ url: ORACLE });
 const core = makeCore({ keccak256, encodeAbiParameters, toHex, hexToBytes, bytesToHex });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
@@ -88,7 +87,15 @@ async function main() {
   const valueHex = BigInt(Math.round(good.price * 1e8)).toString(16).padStart(64, '0');
   const tampered = good.hex.replace(valueHex, (BigInt('0x' + valueHex) * 2n).toString(16).padStart(64, '0'));
   check(tampered !== good.hex, 'built a payload with a doubled price');
-  await expectRevert(bob, 'fillOpen', [id], tampered, 'SignerNotAuthorised');
+  await expectRevert(bob, 'fillOpen', [id], tampered, 'NotEnoughSigners');
+
+  // one signature is not enough: the local contract needs 2 of its 3 signers
+  const raw = (await (await fetch(`${ORACLE}/v1/at/${fillTs}?feeds=BTC`)).json()).BTC;
+  check(raw.signatures.length === 3, 'signer returned 3 signatures');
+  await expectRevert(bob, 'fillOpen', [id], encodePackage({ ...raw, signatures: raw.signatures.slice(0, 1) }), 'NotEnoughSigners');
+  // the ETH package cannot fill a BTC position
+  const eth = await oracle.payload('ETH', fillTs);
+  await expectRevert(bob, 'fillOpen', [id], eth.hex, 'WrongFeed');
 
   // fill by a third party (bob) with the genuine package
   await send(bob, 'fillOpen', [id], good.hex);

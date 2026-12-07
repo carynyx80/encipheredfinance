@@ -1,5 +1,5 @@
 // Local check of the keeper: it fills requests left unfilled and challenges a dodged liquidation.
-// Needs anvil, scripts/local-oracle.mjs and DeployLocal (see test-redstone-local.mjs).
+// Needs anvil, scripts/local-oracle.mjs and DeployLocal (see test-e2e-local.mjs).
 import { execFileSync } from 'node:child_process';
 import { createPublicClient, createWalletClient, http, parseAbi, keccak256, encodeAbiParameters, toHex, hexToBytes, bytesToHex } from 'viem';
 import { privateKeyToAccount, mnemonicToAccount } from 'viem/accounts';
@@ -23,7 +23,7 @@ const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${msg}`); if 
 const pos = (id) => pub.readContract({ address: PERPS, abi: perpsAbi, functionName: 'getPosition', args: [id] });
 const wr = async (address, abi, functionName, args) => pub.waitForTransactionReceipt({ hash: await w.writeContract({ address, abi, functionName, args }) });
 const runKeeper = () => execFileSync('node', ['keeper/keeper.mjs', '--once'], {
-  env: { ...process.env, RPC_URL: 'http://127.0.0.1:8545', PERPS_ADDRESS: PERPS, KEEPER_PRIVATE_KEY: keeperKey, ORACLE_SIGNERS: 'local', ORACLE_URLS: ORACLE, SCAN_STEP_SECONDS: '10' },
+  env: { ...process.env, RPC_URL: 'http://127.0.0.1:8545', PERPS_ADDRESS: PERPS, KEEPER_PRIVATE_KEY: keeperKey, PRICE_URL: ORACLE, SCAN_STEP_SECONDS: '10' },
   encoding: 'utf8',
 }).trim().split('\n').forEach((l) => console.log('   keeper> ' + l));
 

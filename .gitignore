@@ -8,3 +8,5 @@ contracts/broadcast/*/31337/
 contracts/lib/
 .claude/
 contracts/broadcast/**/dry-run
+data/
+signer/data/

@@ -1,25 +1,25 @@
 // Network settings for the app. After deploying, paste the EncipheredPerps address and deploy block here.
 //
-// oracle.signers: 'prod' = RedStone's production signers (same on every chain);
-//                 'local' = Anvil test keys, served by scripts/local-oracle.mjs.
-// oracle.urls:    where to fetch signed prices. PRICE_PROXY is our Vercel function
-//                 (api/redstone.js), which adds the RedStone API key on the server.
-// Relative, so it works on www.encipheredfinance.xyz, the apex and Vercel preview URLs alike.
-export const PRICE_PROXY = '/api/redstone/f/{feeds}';
+// prices: the price signer service (signer/signer.mjs). It signs Hyperliquid's oracle price every 10 s
+//         with keys the contract is configured to trust. localPrices: true = the local fake-price signer
+//         (scripts/local-oracle.mjs), which also shows the test-price buttons.
+export const PRICE_SIGNER = 'https://prices.encipheredfinance.xyz';
 
 export const NETWORKS = {
   99901: {
     name: 'Elysium',
     rpc: 'https://rpc.elysium.kinetiq.xyz', // shared public RPC; use a provider endpoint for production
     explorer: 'https://elysium.kinetiq.xyz/explorer',
-    perps: '0x10f736D560A5a1E4CDa63e895F1BD4C2Edfa4D14', // deployed by the company wallet
-    deployBlock: 19561106n,
+    // The RedStone-priced contract 0x10f736D560A5a1E4CDa63e895F1BD4C2Edfa4D14 (block 19561106) is retired:
+    // set the address of the signed-price contract here after deploying it from /deploy.
+    perps: '',
+    deployBlock: 0n,
     usdc: '0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65', // Kinetiq canonical USDC (6 dp)
     multicall3: '0xcA11bde05977b3631167028862bE2a173976CA11',
     logChunk: 10000n,
     mock: false,
     nativeSymbol: 'HYPE',
-    oracle: { signers: 'prod', urls: [PRICE_PROXY] },
+    prices: PRICE_SIGNER,
   },
   99801: {
     name: 'Elysium Testnet',
@@ -29,9 +29,9 @@ export const NETWORKS = {
     deployBlock: 0n,
     multicall3: '0xcA11bde05977b3631167028862bE2a173976CA11',
     logChunk: 10000n,
-    mock: true, // faucet USDC; prices are real RedStone prices
+    mock: true, // faucet USDC; real prices from the price signer
     nativeSymbol: 'HYPE',
-    oracle: { signers: 'prod', urls: [PRICE_PROXY] },
+    prices: PRICE_SIGNER,
   },
   42161: {
     name: 'Arbitrum One',
@@ -44,7 +44,7 @@ export const NETWORKS = {
     multicall3: '0xcA11bde05977b3631167028862bE2a173976CA11',
     logChunk: 200000n,
     mock: false,
-    oracle: { signers: 'prod', urls: [PRICE_PROXY] },
+    prices: PRICE_SIGNER,
   },
   31337: {
     name: 'Local Anvil',
@@ -55,7 +55,8 @@ export const NETWORKS = {
     multicall3: '',
     logChunk: 100000n,
     mock: true,
-    oracle: { signers: 'local', urls: ['http://localhost:4401'] },
+    prices: 'http://localhost:4401',
+    localPrices: true,
   },
 };
 

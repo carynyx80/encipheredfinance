@@ -4,8 +4,7 @@ pragma solidity 0.8.24;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
-import {PrimaryProdDataServiceConsumerBase} from
-    "@redstone-finance/evm-connector/contracts/data-services/PrimaryProdDataServiceConsumerBase.sol";
+import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 
 /// Optional Chainlink-style L2 sequencer uptime feed (Arbitrum). Pass address(0) on chains without one.
 interface ISequencerUptimeFeed {
@@ -16,13 +15,16 @@ interface ISequencerUptimeFeed {
 }
 
 /// @title Enciphered Finance: sealed-position perpetuals
-/// @notice Non-custodial perps against a USDC liquidity pool, priced by RedStone signed price packages.
+/// @notice Non-custodial perps against a USDC liquidity pool, priced by signed price packages.
 ///
-/// Oracle
-/// - Prices are RedStone "pull" packages: signed off-chain by RedStone's nodes and appended to the calldata of
-///   the transaction that needs them. The contract accepts a price only if at least 3 of RedStone's 5
-///   production signers signed it (see PrimaryProdDataServiceConsumerBase). Nobody here, the owner included,
-///   can set a price. No oracle contract has to exist on the chain, which is why this works on Elysium.
+/// Oracle (trusted signers)
+/// - Prices are packages (feedId, price, timestamp) signed off-chain by the price signer service, which
+///   reads Hyperliquid's public oracle price every 10 s. A package is appended to the calldata of the
+///   transaction that needs it; the contract accepts it only if `signerThreshold` of the configured
+///   signer keys signed it. No oracle contract has to exist on the chain.
+/// - TRUST: whoever controls the signer keys can sign any price, and so can liquidate positions or
+///   drain the pool. Signer changes take SIGNER_DELAY to apply, so LPs and traders can leave first if
+///   the owner key is stolen; removing a signer is instant (it can only stop prices, not forge them).
 ///
 /// Two-step execution (no picking prices)
 /// - A signed package can be used by anyone for a while after it is signed, so a trader who could choose the
@@ -44,12 +46,12 @@ interface ISequencerUptimeFeed {
 /// - Trader margin and LP liquidity are held by this contract only. The owner cannot move them. The owner
 ///   can pause new opens, add markets, tune parameters inside hard limits, and receives the protocol share
 ///   of fees at `feeRecipient`.
-contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase {
+contract EncipheredPerps is ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     // ------------------------------------------------------------------ constants / hard limits
     uint256 public constant BPS = 10_000;
-    uint256 public constant PRICE_DECIMALS = 1e8; // RedStone numeric values use 8 decimals
+    uint256 public constant PRICE_DECIMALS = 1e8; // prices use 8 decimals
     uint256 public constant MAX_LEVERAGE_LIMIT = 100;
     uint256 public constant MAX_TRADE_FEE_BPS = 50; // 0.50%
     uint256 public constant MAX_BORROW_BPS_PER_HOUR = 10; // 0.10% of notional per hour
@@ -60,6 +62,13 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
     uint256 public constant MIN_CHALLENGE_WINDOW = 10 minutes;
     uint256 public constant MAX_FUTURE_SKEW = 60; // seconds a package may be ahead of block time
     uint256 public constant VIRTUAL_SHARES = 1e6; // inflation-attack guard for LP shares
+    uint256 public constant MAX_SIGNERS = 8;
+    uint256 public constant SIGNER_DELAY = 2 days;
+    /// Domain of every signed price: keccak256(abi.encode(PRICE_DOMAIN, feedId, price, timestampMs)),
+    /// signed as an Ethereum signed message (EIP-191).
+    bytes32 public constant PRICE_DOMAIN = keccak256("EncipheredFinance.Price.v1");
+    /// Last 8 bytes of calldata that carries a price package.
+    bytes8 public constant PRICE_MAGIC = 0x454e435052494345; // "ENCPRICE"
 
     // ------------------------------------------------------------------ types
     enum Status {
@@ -75,7 +84,7 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
     }
 
     struct Market {
-        bytes32 feedId; // RedStone data feed id, e.g. bytes32("BTC")
+        bytes32 feedId; // price feed id, e.g. bytes32("BTC")
         bool enabled;
         string symbol;
     }
@@ -125,6 +134,14 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
     uint256 public maxMarginPerPosition = 1_000e6;
     uint256 public maxPoolAssets = 100_000e6;
 
+    // price signers
+    address[] internal _signers;
+    mapping(address => uint256) public signerIndex; // 1-based; 0 = not a signer
+    uint256 public signerThreshold;
+    address[] internal _pendingSigners;
+    uint256 public pendingThreshold;
+    uint256 public signersEta; // 0 = nothing pending
+
     Market[] public markets;
     Position[] internal _positions;
 
@@ -163,6 +180,9 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
     event OwnershipTransferStarted(address indexed newOwner);
     event OwnershipTransferred(address indexed newOwner);
     event FeeRecipientUpdated(address indexed recipient);
+    event SignersProposed(address[] signers, uint256 threshold, uint256 eta);
+    event SignersUpdated(address[] signers, uint256 threshold);
+    event SignerRemoved(address indexed signer);
 
     // ------------------------------------------------------------------ errors
     error NotOwner();
@@ -180,18 +200,29 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
     error TooLate();
     error NotLiquidating();
     error BadParam();
+    error NoPrice();
+    error WrongFeed();
+    error NotEnoughSigners();
 
     modifier onlyOwner() {
         if (msg.sender != owner) revert NotOwner();
         _;
     }
 
-    constructor(IERC20 usdc_, address owner_, address feeRecipient_, ISequencerUptimeFeed sequencerFeed_) {
+    constructor(
+        IERC20 usdc_,
+        address owner_,
+        address feeRecipient_,
+        ISequencerUptimeFeed sequencerFeed_,
+        address[] memory signers_,
+        uint256 threshold_
+    ) {
         if (address(usdc_) == address(0) || owner_ == address(0) || feeRecipient_ == address(0)) revert BadParam();
         usdc = usdc_;
         owner = owner_;
         feeRecipient = feeRecipient_;
         sequencerFeed = sequencerFeed_;
+        _setSigners(signers_, threshold_);
         emit OwnershipTransferred(owner_);
         emit FeeRecipientUpdated(feeRecipient_);
     }
@@ -217,7 +248,15 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
         return shares * (poolAssets + 1) / (totalShares + VIRTUAL_SHARES);
     }
 
-    /// @notice Verified current price. Call with a RedStone payload appended to the calldata.
+    function signers() external view returns (address[] memory) {
+        return _signers;
+    }
+
+    function pendingSigners() external view returns (address[] memory) {
+        return _pendingSigners;
+    }
+
+    /// @notice Verified current price. Call with a price package appended to the calldata.
     function price(uint256 marketId) external view returns (uint256 px, uint256 priceTime) {
         _checkSequencer();
         (px, priceTime) = _oraclePrice(markets[marketId].feedId);
@@ -281,7 +320,7 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
         emit PositionOpened(id, msg.sender, marketId, margin, commitment, encryptedNote);
     }
 
-    /// @notice Set the entry price. Anyone can call, with the RedStone payload timestamped inside the fill window.
+    /// @notice Set the entry price. Anyone can call, with a price package timestamped inside the fill window.
     function fillOpen(uint256 id) external nonReentrant {
         Position storage p = _positions[id];
         if (p.status != Status.Pending) revert BadStatus();
@@ -327,7 +366,7 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
         emit PositionRevealed(id, isLong, size, liq);
     }
 
-    /// @notice Set the exit price. Anyone can call, with the RedStone payload timestamped inside the fill window.
+    /// @notice Set the exit price. Anyone can call, with a price package timestamped inside the fill window.
     function fillClose(uint256 id) external nonReentrant {
         Position storage p = _positions[id];
         if (p.status != Status.ClosePending) revert BadStatus();
@@ -351,7 +390,7 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
     }
 
     /// @notice Prove that the price crossed the revealed liquidation level while the position was open.
-    ///         Call with a historical RedStone payload timestamped between the entry and exit prices.
+    ///         Call with a historical price package timestamped between the entry and exit prices.
     function challenge(uint256 id) external nonReentrant {
         Position storage p = _positions[id];
         if (p.status != Status.Closing) revert BadStatus();
@@ -433,7 +472,7 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
         emit LiquidityRemoved(msg.sender, amount, shares);
     }
 
-    // ------------------------------------------------------------------ admin (cannot touch funds or prices)
+    // ------------------------------------------------------------------ admin (cannot touch funds)
     function addMarket(bytes32 feedId, string calldata symbol) external onlyOwner returns (uint256 id) {
         if (feedId == bytes32(0)) revert BadParam();
         id = markets.length;
@@ -489,6 +528,49 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
         emit FeeRecipientUpdated(r);
     }
 
+    /// @notice Queue a new signer set. It can be applied by anyone after SIGNER_DELAY.
+    function proposeSigners(address[] calldata signers_, uint256 threshold_) external onlyOwner {
+        _checkSigners(signers_, threshold_);
+        _pendingSigners = signers_;
+        pendingThreshold = threshold_;
+        signersEta = block.timestamp + SIGNER_DELAY;
+        emit SignersProposed(signers_, threshold_, signersEta);
+    }
+
+    function cancelSigners() external onlyOwner {
+        delete _pendingSigners;
+        pendingThreshold = 0;
+        signersEta = 0;
+        emit SignersProposed(new address[](0), 0, 0);
+    }
+
+    function applySigners() external {
+        if (signersEta == 0) revert BadStatus();
+        if (block.timestamp < signersEta) revert TooEarly();
+        address[] memory next = _pendingSigners;
+        uint256 t = pendingThreshold;
+        delete _pendingSigners;
+        pendingThreshold = 0;
+        signersEta = 0;
+        _setSigners(next, t);
+    }
+
+    /// @notice Emergency: drop a signer at once (e.g. a leaked key). Prices stop if fewer than
+    ///         `signerThreshold` signers remain, until a new set is applied.
+    function removeSigner(address signer) external onlyOwner {
+        uint256 idx = signerIndex[signer];
+        if (idx == 0) revert BadParam();
+        uint256 last = _signers.length;
+        if (idx != last) {
+            address moved = _signers[last - 1];
+            _signers[idx - 1] = moved;
+            signerIndex[moved] = idx;
+        }
+        _signers.pop();
+        delete signerIndex[signer];
+        emit SignerRemoved(signer);
+    }
+
     function transferOwnership(address newOwner) external onlyOwner {
         pendingOwner = newOwner;
         emit OwnershipTransferStarted(newOwner);
@@ -502,18 +584,42 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
     }
 
     // ------------------------------------------------------------------ oracle
-    /// @dev Only rejects packages from the future; each caller checks the time range it needs.
-    function validateTimestamp(uint256 receivedTimestampMilliseconds) public view virtual override {
-        if (receivedTimestampMilliseconds > (block.timestamp + MAX_FUTURE_SKEW) * 1000) revert PriceOutOfWindow();
+    /// @notice The hash a signer signs (as an EIP-191 signed message) for a price package.
+    function priceHash(bytes32 feedId, uint256 px, uint256 tsMs) public pure returns (bytes32) {
+        return keccak256(abi.encode(PRICE_DOMAIN, feedId, px, tsMs));
     }
 
-    /// @dev Verified price (8 decimals) and its timestamp in ms, from the RedStone payload in calldata.
+    /// @dev Verified price (8 decimals) and its timestamp in ms, from the package at the end of calldata:
+    ///      feedId (32) | price (32) | timestampMs (32) | n signatures (65 each, r s v) | n (1) | PRICE_MAGIC (8)
+    ///      Only packages from the future are rejected here; each caller checks the time range it needs.
     function _oraclePrice(bytes32 feedId) internal view virtual returns (uint256 px, uint256 tsMs) {
-        bytes32[] memory ids = new bytes32[](1);
-        ids[0] = feedId;
-        (uint256[] memory values, uint256 ts) = getOracleNumericValuesAndTimestampFromTxMsg(ids);
-        if (values[0] == 0) revert StalePrice();
-        return (values[0], ts);
+        uint256 len = msg.data.length;
+        if (len < 4 + 96 + 65 + 9 || bytes8(msg.data[len - 8:len]) != PRICE_MAGIC) revert NoPrice();
+        uint256 n = uint8(msg.data[len - 9]);
+        if (n == 0 || n > MAX_SIGNERS || len < 4 + 96 + n * 65 + 9) revert NoPrice();
+        uint256 start = len - 9 - n * 65 - 96;
+        bytes32 fid = bytes32(msg.data[start:start + 32]);
+        px = uint256(bytes32(msg.data[start + 32:start + 64]));
+        tsMs = uint256(bytes32(msg.data[start + 64:start + 96]));
+        if (fid != feedId) revert WrongFeed();
+        if (px == 0) revert StalePrice();
+        if (tsMs > (block.timestamp + MAX_FUTURE_SKEW) * 1000) revert PriceOutOfWindow();
+
+        bytes32 digest = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", priceHash(fid, px, tsMs)));
+        uint256 seen;
+        uint256 valid;
+        for (uint256 k; k < n; ++k) {
+            uint256 o = start + 96 + k * 65;
+            (address a, ECDSA.RecoverError err,) = ECDSA.tryRecover(
+                digest, uint8(msg.data[o + 64]), bytes32(msg.data[o:o + 32]), bytes32(msg.data[o + 32:o + 64])
+            );
+            if (err != ECDSA.RecoverError.NoError) continue;
+            uint256 idx = signerIndex[a];
+            if (idx == 0 || seen & (1 << idx) != 0) continue;
+            seen |= 1 << idx;
+            ++valid;
+        }
+        if (valid < signerThreshold) revert NotEnoughSigners();
     }
 
     function _windowPrice(uint256 marketId, uint256 requestTime) internal view returns (uint256 px, uint256 tsMs) {
@@ -561,6 +667,32 @@ contract EncipheredPerps is ReentrancyGuard, PrimaryProdDataServiceConsumerBase 
         payout = net > maxOut ? maxOut : net;
         protocolCut = paidFees * protocolShareBps / BPS;
         if (protocolCut > maxOut - payout) protocolCut = maxOut - payout;
+    }
+
+    function _checkSigners(address[] memory signers_, uint256 threshold_) internal pure {
+        if (signers_.length == 0 || signers_.length > MAX_SIGNERS || threshold_ == 0 || threshold_ > signers_.length) {
+            revert BadParam();
+        }
+        for (uint256 i; i < signers_.length; ++i) {
+            if (signers_[i] == address(0)) revert BadParam();
+            for (uint256 k; k < i; ++k) {
+                if (signers_[k] == signers_[i]) revert BadParam();
+            }
+        }
+    }
+
+    function _setSigners(address[] memory signers_, uint256 threshold_) internal {
+        _checkSigners(signers_, threshold_);
+        for (uint256 i; i < _signers.length; ++i) {
+            delete signerIndex[_signers[i]];
+        }
+        delete _signers;
+        for (uint256 i; i < signers_.length; ++i) {
+            _signers.push(signers_[i]);
+            signerIndex[signers_[i]] = i + 1;
+        }
+        signerThreshold = threshold_;
+        emit SignersUpdated(signers_, threshold_);
     }
 
     function _checkSequencer() internal view {

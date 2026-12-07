@@ -12,7 +12,7 @@ const local = location.hostname === 'localhost' || location.hostname === '127.0.
 const CHAINS = [99901, 99801, ...(local || qs.get('chain') === '31337' ? [31337] : [])];
 
 const perpsAbi = parseAbi([
-  'constructor(address usdc_, address owner_, address feeRecipient_, address sequencerFeed_)',
+  'constructor(address usdc_, address owner_, address feeRecipient_, address sequencerFeed_, address[] signers_, uint256 threshold_)',
   'function marketCount() view returns (uint256)',
   'function owner() view returns (address)',
   'function pendingOwner() view returns (address)',
@@ -35,7 +35,25 @@ const usdcAbi = parseAbi([
   'function mint(address,uint256)',
 ]);
 
-const S = { chainId: CHAINS[0], account: null, wallet: null, pub: null, chain: null, bytecode: null };
+const S = { chainId: CHAINS[0], account: null, wallet: null, pub: null, chain: null, bytecode: null, signers: null };
+
+/** Signer addresses the price signer service publishes; the contract will trust these (1 signature needed). */
+async function loadSigners() {
+  S.signers = null;
+  $('signerInfo').textContent = 'Reading the price signer address…';
+  if (S.chainId === 31337) { $('signerInfo').textContent = 'Price signers: the Anvil test keys (local only).'; return; }
+  const url = net().prices; // never from the page URL: a crafted link must not choose who signs prices
+  try {
+    const r = await fetch(`${url}/v1/signers`, { cache: 'no-cache' });
+    const { signers } = await r.json();
+    if (!r.ok || !Array.isArray(signers) || !signers.length) throw new Error('no signers');
+    S.signers = signers.map((a) => getAddress(a));
+    $('signerInfo').textContent = `Price signer${S.signers.length > 1 ? 's' : ''} the contract will trust: ${S.signers.join(', ')} (from ${url})`;
+  } catch {
+    $('signerInfo').textContent = `Could not read the price signer at ${url}. Deploying is disabled until it answers.`;
+  }
+  render();
+}
 const net = () => NETWORKS[S.chainId];
 const isTest = () => !!net().mock;
 const storeKey = () => `ef:deploy:${S.chainId}:${S.account}`;
@@ -66,6 +84,7 @@ function setup() {
   $('mainnetBox').hidden = isTest();
   renderSteps();
   render();
+  loadSigners();
 }
 
 // ---------------------------------------------------------------- steps
@@ -73,7 +92,7 @@ function plan() {
   const steps = [];
   if (isTest()) steps.push({ key: 'usdc', label: 'Deploy test USDC' });
   steps.push({ key: 'perps', label: 'Deploy the EncipheredPerps contract' });
-  SYMBOLS.forEach((s, i) => steps.push({ key: 'market' + i, label: `Add ${s}-PERP market (RedStone feed "${s}")` }));
+  SYMBOLS.forEach((s, i) => steps.push({ key: 'market' + i, label: `Add ${s}-PERP market (price feed "${s}")` }));
   if (isTest()) {
     steps.push({ key: 'params', label: 'Shorten the challenge window to 10 minutes for testing' });
     steps.push({ key: 'seed', label: 'Mint test USDC and seed the pool with 50,000' });
@@ -115,7 +134,10 @@ async function deploy() {
       if (st.perps && (await S.pub.getCode({ address: st.perps }))) return;
       const rc = S.chainId === 31337
         ? await send('Contract', () => S.wallet.deployContract({ abi: localAbi, bytecode: S.bytecode.EncipheredPerpsLocal, args: [usdc, account, COMPANY], account, chain: S.chain }))
-        : await send('Contract', () => S.wallet.deployContract({ abi: perpsAbi, bytecode: S.bytecode.EncipheredPerps, args: [usdc, account, COMPANY, net().sequencerFeed || ZERO], account, chain: S.chain }));
+        : await send('Contract', () => {
+          if (!S.signers) throw new Error('The price signer address is not known yet.');
+          return S.wallet.deployContract({ abi: perpsAbi, bytecode: S.bytecode.EncipheredPerps, args: [usdc, account, COMPANY, net().sequencerFeed || ZERO, S.signers, 1n], account, chain: S.chain });
+        });
       st.perps = rc.contractAddress; st.block = rc.blockNumber.toString(); saveState(st);
     });
     const perps = st.perps;
@@ -163,7 +185,7 @@ async function render() {
   $('reset').hidden = true;
   if (!S.account) { $('go').disabled = true; $('go').textContent = 'Connect wallet first'; return; }
   const st = loadState();
-  $('go').disabled = !isTest() && !$('ack').checked;
+  $('go').disabled = (!isTest() && !$('ack').checked) || (S.chainId !== 31337 && !S.signers);
   $('go').textContent = st.perps ? 'Continue deployment' : `Deploy on ${net().name}`;
   if (!st.perps || !(await S.pub.getCode({ address: st.perps }).catch(() => null))) { $('result').hidden = true; $('seed').hidden = true; return; }
   $('reset').hidden = false;

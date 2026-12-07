@@ -35,6 +35,10 @@ export const PERPS_ABI = [
   'function positionCount() view returns (uint256)',
   'function markets(uint256) view returns (bytes32 feedId, bool enabled, string symbol)',
   'function price(uint256) view returns (uint256 px, uint256 priceTime)',
+  'function signers() view returns (address[])',
+  'function signerThreshold() view returns (uint256)',
+  'function pendingSigners() view returns (address[])',
+  'function signersEta() view returns (uint256)',
   'function getPosition(uint256) view returns ((address trader, uint32 marketId, uint8 status, bool isLong, uint64 openTime, uint64 closeTime, uint64 entryPriceTime, uint64 exitPriceTime, uint64 settleAfter, uint128 margin, uint128 size, uint128 entryPrice, uint128 exitPrice, uint128 liqPrice, uint128 payout, uint128 protocolCut, bytes32 commitment))',
   'function open(uint256 marketId, uint256 margin, bytes32 commitment, bytes encryptedNote) returns (uint256)',
   'function fillOpen(uint256 id)',
@@ -61,8 +65,9 @@ export const PERPS_ABI = [
   'error BadAmount()',
   'error BadReveal()',
   'error Paused()',
-  'error SignerNotAuthorised(address receivedSigner)',
-  'error InsufficientNumberOfUniqueSigners(uint256 receivedSignersCount, uint256 requiredSignersCount)',
+  'error NoPrice()',
+  'error WrongFeed()',
+  'error NotEnoughSigners()',
 ];
 
 export const ERC20_ABI = [
@@ -139,7 +144,7 @@ export function estimateFees(size, tradeFeeBps, borrowBpsPerHour, seconds) {
   return (size * tradeFeeBps) / BPS + (size * borrowBpsPerHour * hours) / BPS;
 }
 
-/** Calldata with a RedStone payload appended (payload hex has no 0x). */
+/** Calldata with a signed price package appended (package hex has no 0x). */
 export function withPayload(data, payloadHex) {
   return data + payloadHex;
 }

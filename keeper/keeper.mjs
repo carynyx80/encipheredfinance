@@ -1,7 +1,7 @@
 // Enciphered Finance keeper.
 // - fills open and close requests the trader's app did not fill (first signed price after the request)
 // - challenges closed positions whose liquidation price was crossed while they were open (earns 5% of margin),
-//   using signed historical RedStone prices
+//   using signed historical prices from the price signer
 // - settles positions after the challenge window (pays the trader; no reward)
 // - cancels opens nobody could fill, and expires positions older than maxDuration (earns 1% of margin)
 //
@@ -10,15 +10,12 @@
 //   KEEPER_PRIVATE_KEY   dedicated hot wallet holding only gas (HYPE on Elysium). Omit for a dry run.
 //   START_BLOCK          deploy block
 //   POLL_SECONDS         position checks (default 30)
-//   ORACLE_SIGNERS       'prod' (default) or 'local' (Anvil + scripts/local-oracle.mjs)
-//   ORACLE_URLS          comma-separated price sources; {feeds} is replaced by the symbols asked for.
-//                        Default: our price proxy, which holds the RedStone API key.
+//   PRICE_URL            the price signer service (signer/signer.mjs), e.g. http://signer.railway.internal:8080
 //   SCAN_STEP_SECONDS    spacing of historical prices fetched where the keeper has no recorded prices (default 60)
 import { createPublicClient, createWalletClient, http, parseAbi, getAddress, encodeFunctionData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import sdk from '@redstone-finance/sdk';
 import { PERPS_ABI, S } from '../web/js/core.js';
-import { makeOracle, REDSTONE_PROD_SIGNERS, LOCAL_SIGNERS, PACKAGE_INTERVAL_MS, fillTimestamp } from '../web/js/oracle.js';
+import { makeOracle, PACKAGE_INTERVAL_MS, fillTimestamp } from '../web/js/oracle.js';
 
 const RPC = process.env.RPC_URL;
 const PERPS = process.env.PERPS_ADDRESS && getAddress(process.env.PERPS_ADDRESS);
@@ -28,12 +25,10 @@ const POLL = Number(process.env.POLL_SECONDS || 30) * 1000;
 const CHUNK = BigInt(process.env.LOG_CHUNK || 10000);
 const SCAN_STEP = Number(process.env.SCAN_STEP_SECONDS || 60) * 1000;
 const MAX_SCAN = Number(process.env.MAX_SCAN_REQUESTS || 1200); // ~22 min at 1 request/s, inside the 30 min challenge window
-const HISTORY_GAP_MS = Number(process.env.HISTORY_GAP_MS || (process.env.ORACLE_SIGNERS === 'local' ? 0 : 1100));
-const LOCAL = process.env.ORACLE_SIGNERS === 'local';
-const DEFAULT_URLS = 'https://www.encipheredfinance.xyz/api/redstone/f/{feeds}';
-const URLS = (process.env.ORACLE_URLS || (LOCAL ? '' : DEFAULT_URLS)).split(',').map((s) => s.trim()).filter(Boolean);
+const HISTORY_GAP_MS = Number(process.env.HISTORY_GAP_MS || 50);
+const PRICE_URL = process.env.PRICE_URL;
 const DRY = !KEY && !UNLOCKED;
-if (!RPC || !PERPS) { console.error('Set RPC_URL and PERPS_ADDRESS'); process.exit(1); }
+if (!RPC || !PERPS || !PRICE_URL) { console.error('Set RPC_URL, PERPS_ADDRESS and PRICE_URL'); process.exit(1); }
 
 const perpsAbi = parseAbi(PERPS_ABI);
 const pub = createPublicClient({ transport: http(RPC) });
@@ -41,8 +36,8 @@ const chainId = await pub.getChainId();
 const chain = { id: chainId, name: 'chain', nativeCurrency: { name: 'Native', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } };
 const account = KEY ? privateKeyToAccount(KEY.startsWith('0x') ? KEY : '0x' + KEY) : UNLOCKED ? getAddress(UNLOCKED) : null;
 const wallet = account ? createWalletClient({ account, chain, transport: http(RPC) }) : null;
-const oracle = makeOracle(sdk, { urls: URLS, signers: LOCAL ? LOCAL_SIGNERS : REDSTONE_PROD_SIGNERS });
-console.log(`keeper on chain ${chainId}, perps ${PERPS}, ${DRY ? 'DRY RUN (no key)' : 'signer ' + (account.address || account)}, ${LOCAL ? 'LOCAL' : 'RedStone'} prices`);
+const oracle = makeOracle({ url: PRICE_URL });
+console.log(`keeper on chain ${chainId}, perps ${PERPS}, ${DRY ? 'DRY RUN (no key)' : 'signer ' + (account.address || account)}, prices from ${PRICE_URL}`);
 
 const read = (fn, args = []) => pub.readContract({ address: PERPS, abi: perpsAbi, functionName: fn, args });
 const toPx = (n) => BigInt(Math.round(n * 1e8));
@@ -106,7 +101,7 @@ async function findCrossing(symbol, p) {
   const times = [];
   for (const [a, b] of gaps) for (let t = a; t <= b && times.length < MAX_SCAN; t += SCAN_STEP) times.push(t);
   if (times.length >= MAX_SCAN) console.warn(`position ${p.id}: history scan capped at ${MAX_SCAN} prices`);
-  // One request at a time, paced: RedStone allows 1 request/s per API key.
+  // One request at a time, lightly paced, with retries.
   let missing = 0;
   for (const t of times) {
     const b = await atPaced(symbol, t);
@@ -125,7 +120,7 @@ async function atPaced(symbol, t) {
     const wait = lastHistoryCall + HISTORY_GAP_MS - Date.now();
     if (wait > 0) await new Promise((r) => setTimeout(r, wait));
     lastHistoryCall = Date.now();
-    try { return await oracle.at(symbol, t); } catch { /* rate limited or missing; back off */ }
+    try { return await oracle.at(symbol, t); } catch { /* signer busy or no package; back off */ }
     await new Promise((r) => setTimeout(r, 2_000 * (attempt + 1)));
   }
   return null;

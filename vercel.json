@@ -26,11 +26,5 @@
         }
       ]
     }
-  ],
-  "rewrites": [
-    {
-      "source": "/api/redstone/:path*",
-      "destination": "/api/redstone?p=:path*"
-    }
   ]
 }

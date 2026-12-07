@@ -202,7 +202,7 @@ footer.site .wrap span{margin-right:auto}
     <article class="ticket">
       <header><b>Your order</b><span class="tag">Decrypted locally</span></header>
       <div id="tkMine"></div>
-      <footer><span class="dot"></span>Opened at the RedStone signed price on Elysium</footer>
+      <footer><span class="dot"></span>Opened at the signed oracle price on Elysium</footer>
     </article>
     <article class="ticket pub">
       <header><b>What the market sees</b><span class="tag">On-chain</span></header>
@@ -217,7 +217,7 @@ footer.site .wrap span{margin-right:auto}
     <div><b>USDC</b><span>Collateral, on Elysium</span></div>
     <div><b>0.05%</b><span>Trade fee</span></div>
   </div>
-  <p class="note">Sample order above. The demo terminal below runs on simulated prices; the live app uses RedStone signed prices.</p>
+  <p class="note">Sample order above. The demo terminal below runs on simulated prices; the live app uses Hyperliquid's oracle price, signed by our price signer.</p>
 </div></header>
 
 <section class="band paper" id="leverage"><div class="wrap lev">
@@ -237,7 +237,7 @@ footer.site .wrap span{margin-right:auto}
 <section class="band" id="terminal"><div class="wrap">
   <div class="term-head">
     <div><h2>A terminal you already know.</h2></div>
-    <div><p class="lead" style="margin-bottom:16px">This demo runs on simulated prices. Place an order and flip the public view to see what everyone else gets. The live app trades against the pool at RedStone signed prices.</p><a class="btn solid" href="app">Open the live app</a></div>
+    <div><p class="lead" style="margin-bottom:16px">This demo runs on simulated prices. Place an order and flip the public view to see what everyone else gets. The live app trades against the pool at signed oracle prices.</p><a class="btn solid" href="app">Open the live app</a></div>
   </div>
 
   <div class="term">
@@ -273,7 +273,7 @@ footer.site .wrap span{margin-right:auto}
           <div>Borrow fee<b>0.01%/h</b></div>
         </div>
         <button class="seal" type="submit" id="sealBtn">Seal and send long</button>
-        <p class="fine" id="formMsg">Demo only. In the live app the liquidity pool takes the other side at the RedStone signed price.</p>
+        <p class="fine" id="formMsg">Demo only. In the live app the liquidity pool takes the other side at the signed oracle price.</p>
       </form>
     </div>
     <div class="pos">
@@ -312,7 +312,7 @@ footer.site .wrap span{margin-right:auto}
   <div class="aud">
     <div><h3>Directional traders</h3><p>Go long or short with up to 50x. Your liquidation price stays sealed while you hold, so nobody can hunt it.</p></div>
     <div><h3>Trading desks</h3><p>Build and unwind size quietly. The chain sees margin going in, not your direction or how big you are.</p></div>
-    <div><h3>Multi-market traders</h3><p>One USDC balance covers BTC, ETH and SOL perps, all priced by RedStone signed prices.</p></div>
+    <div><h3>Multi-market traders</h3><p>One USDC balance covers BTC, ETH and SOL perps, all priced from Hyperliquid's oracle price.</p></div>
     <div><h3>Traders new to on-chain</h3><p>The privacy you expect from a broker, with self-custody and on-chain settlement.</p></div>
   </div>
 </div></section>

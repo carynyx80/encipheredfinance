@@ -53,7 +53,7 @@ code{font-family:var(--mono);font-size:13px;background:var(--bg);border:1px soli
 <nav><div class="in"><a href="./"><img src="favicon.svg" width="26" height="26" alt="">Enciphered Finance</a><button class="btn" id="connect" type="button">Connect wallet</button></div></nav>
 <main class="in">
   <h1>Deploy the exchange</h1>
-  <p class="lead">Your wallet deploys the contract and adds the BTC, ETH and SOL markets. Your wallet signs each step and pays the gas in HYPE. Nothing here holds keys. The company wallet becomes owner and fee recipient. It never holds trader or pool funds and cannot set prices.</p>
+  <p class="lead">Your wallet deploys the contract and adds the BTC, ETH and SOL markets. Your wallet signs each step and pays the gas in HYPE. Nothing here holds keys. The company wallet becomes owner and fee recipient. It never holds trader or pool funds.</p>
 
   <section class="card">
     <h2>1. Network</h2>
@@ -65,12 +65,13 @@ code{font-family:var(--mono);font-size:13px;background:var(--bg);border:1px soli
 
   <section class="card warn" id="mainnetBox">
     <h2>Before mainnet</h2>
-    <p style="margin:0;font-size:14px">The contracts are unaudited (deposits are capped at 1,000 USDC per position and 100,000 USDC in the pool). The on-chain price checker is RedStone code under the Business Source License, which needs RedStone's permission for production use.</p>
-    <label class="chk"><input type="checkbox" id="ack"> RedStone has confirmed we may use their oracle in production, and I accept the contracts are unaudited.</label>
+    <p style="margin:0;font-size:14px">The contracts are unaudited (deposits are capped at 1,000 USDC per position and 100,000 USDC in the pool). Prices come from our own price signer, which signs Hyperliquid's oracle price. Whoever controls the signer key can sign any price, so it can liquidate traders and drain the pool: keep the signer service private. Changing signers later takes 2 days.</p>
+    <label class="chk"><input type="checkbox" id="ack"> I understand the price signer is trusted with traders' and LPs' funds, and the contracts are unaudited.</label>
   </section>
 
   <section class="card">
     <h2>2. Deploy</h2>
+    <p class="msg" id="signerInfo" style="margin-top:0"></p>
     <ol class="steps" id="steps"></ol>
     <div class="row" style="margin-top:16px">
       <button class="btn solid" id="go" type="button" disabled>Connect wallet first</button>

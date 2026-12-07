@@ -7,7 +7,14 @@ import {EncipheredPerps} from "../src/EncipheredPerps.sol";
 abstract contract DeployBase is Script {
     address constant COMPANY = 0x0B6a2a3AB3189B7643e3B81F4e67a9aF78FBDF58;
 
-    /// RedStone data feed ids: the feed name as bytes32.
+    /// Price signer addresses from the PRICE_SIGNERS env var (comma-separated; see GET /v1/signers on
+    /// the price signer service) and how many must sign each price (PRICE_THRESHOLD, default 1).
+    function _priceSigners() internal view returns (address[] memory signers, uint256 threshold) {
+        signers = vm.envAddress("PRICE_SIGNERS", ",");
+        threshold = vm.envOr("PRICE_THRESHOLD", uint256(1));
+    }
+
+    /// Price feed ids: the feed name as bytes32.
     function _addMarkets(EncipheredPerps perps) internal {
         perps.addMarket(bytes32("BTC"), "BTC");
         perps.addMarket(bytes32("ETH"), "ETH");

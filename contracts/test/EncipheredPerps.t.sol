@@ -6,15 +6,20 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {EncipheredPerps, ISequencerUptimeFeed} from "../src/EncipheredPerps.sol";
 import {MockUSDC} from "../src/mocks/MockUSDC.sol";
 
-/// Replaces RedStone payload verification with a settable price. Signature verification itself is
-/// covered end to end by scripts/test-redstone-local.mjs against EncipheredPerpsLocal.
+/// Replaces price package verification with a settable price, to test trading logic.
+/// Signature verification is tested in SignedPriceTest below and end to end by scripts/test-redstone-local.mjs.
 contract PerpsHarness is EncipheredPerps {
     uint256 public mockPx;
     uint256 public mockTsMs;
 
     constructor(IERC20 usdc_, address owner_, address fee_)
-        EncipheredPerps(usdc_, owner_, fee_, ISequencerUptimeFeed(address(0)))
+        EncipheredPerps(usdc_, owner_, fee_, ISequencerUptimeFeed(address(0)), _one(), 1)
     {}
+
+    function _one() private pure returns (address[] memory s) {
+        s = new address[](1);
+        s[0] = address(0x5161);
+    }
 
     function setMockPrice(uint256 px, uint256 tsMs) external {
         mockPx = px;
@@ -114,12 +119,6 @@ contract EncipheredPerpsTest is Test {
         vm.warp(_now() + 21);
         vm.expectRevert(EncipheredPerps.PriceOutOfWindow.selector);
         perps.fillOpen(id);
-    }
-
-    function test_futurePriceRejected() public {
-        vm.expectRevert(EncipheredPerps.PriceOutOfWindow.selector);
-        perps.validateTimestamp((_now() + 61) * 1000);
-        perps.validateTimestamp((_now() + 60) * 1000);
     }
 
     function test_cannotCloseBeforeFill() public {
@@ -410,5 +409,161 @@ contract EncipheredPerpsTest is Test {
         if (p.status == EncipheredPerps.Status.Closing) perps.settle(id);
         assertGe(usdc.balanceOf(address(perps)), perps.poolAssets() + perps.lockedMargin());
         assertGe(perps.poolAssets(), perps.reserved());
+    }
+}
+
+/// Real price package verification: signatures from signer keys appended to calldata.
+contract SignedPriceTest is Test {
+    EncipheredPerps perps;
+    MockUSDC usdc;
+    address owner = address(0xA11CE);
+    address company = 0x0B6a2a3AB3189B7643e3B81F4e67a9aF78FBDF58;
+    address alice = address(0x2222);
+    uint256[3] keys = [uint256(0xA1), 0xA2, 0xA3];
+    bytes32 salt = keccak256("salt");
+    bytes32 constant BTC = bytes32("BTC");
+
+    function setUp() public {
+        vm.warp(1_800_000_000);
+        usdc = new MockUSDC();
+        address[] memory s = new address[](3);
+        for (uint256 i; i < 3; ++i) s[i] = vm.addr(keys[i]);
+        perps = new EncipheredPerps(IERC20(address(usdc)), owner, company, ISequencerUptimeFeed(address(0)), s, 2);
+        vm.prank(owner);
+        perps.addMarket(BTC, "BTC");
+        usdc.mint(address(this), 100_000e6);
+        usdc.approve(address(perps), type(uint256).max);
+        perps.deposit(50_000e6);
+        usdc.mint(alice, 1_000e6);
+        vm.prank(alice);
+        usdc.approve(address(perps), type(uint256).max);
+    }
+
+    function _sig(uint256 key, bytes32 fid, uint256 px, uint256 ts) internal view returns (bytes memory) {
+        bytes32 h = keccak256(abi.encodePacked("\x19Ethereum Signed Message:\n32", perps.priceHash(fid, px, ts)));
+        (uint8 v, bytes32 r, bytes32 s_) = vm.sign(key, h);
+        return abi.encodePacked(r, s_, v);
+    }
+
+    function _pkg(bytes32 fid, uint256 px, uint256 ts, bytes memory sigs, uint8 n) internal pure returns (bytes memory) {
+        return abi.encodePacked(fid, px, ts, sigs, n, bytes8(0x454e435052494345));
+    }
+
+    function _two(bytes32 fid, uint256 px, uint256 ts) internal view returns (bytes memory) {
+        return _pkg(fid, px, ts, abi.encodePacked(_sig(keys[0], fid, px, ts), _sig(keys[2], fid, px, ts)), 2);
+    }
+
+    function _request() internal returns (uint256 id) {
+        bytes32 c = perps.commitmentOf(alice, 0, true, 2_000e6, salt);
+        vm.prank(alice);
+        id = perps.open(0, 100e6, c, "");
+    }
+
+    function _fill(uint256 id, bytes memory pkg) internal returns (bool ok, bytes memory ret) {
+        return address(perps).call(abi.encodePacked(abi.encodeCall(perps.fillOpen, (id)), pkg));
+    }
+
+    function _err(bytes memory ret) internal pure returns (bytes4 sel) {
+        assembly { sel := mload(add(ret, 32)) }
+    }
+
+    function test_fillWithTwoSignatures() public {
+        uint256 id = _request();
+        uint256 ts = (block.timestamp + 10) * 1000;
+        vm.warp(block.timestamp + 10);
+        (bool ok,) = _fill(id, _two(BTC, 100_000e8, ts));
+        assertTrue(ok);
+        EncipheredPerps.Position memory p = perps.getPosition(id);
+        assertEq(p.entryPrice, 100_000e8);
+        assertEq(p.entryPriceTime, ts);
+    }
+
+    function test_rejectsBadPackages() public {
+        uint256 id = _request();
+        uint256 ts = (block.timestamp + 10) * 1000;
+        vm.warp(block.timestamp + 10);
+        bytes memory one = _sig(keys[0], BTC, 100_000e8, ts);
+        bytes memory stranger = _sig(0xBEEF, BTC, 100_000e8, ts);
+        bool ok;
+        bytes memory ret;
+
+        (ok, ret) = _fill(id, _pkg(BTC, 100_000e8, ts, one, 1)); // below threshold
+        assertEq(_err(ret), EncipheredPerps.NotEnoughSigners.selector);
+        (ok, ret) = _fill(id, _pkg(BTC, 100_000e8, ts, abi.encodePacked(one, one), 2)); // same signer twice
+        assertEq(_err(ret), EncipheredPerps.NotEnoughSigners.selector);
+        (ok, ret) = _fill(id, _pkg(BTC, 100_000e8, ts, abi.encodePacked(one, stranger), 2)); // unknown key
+        assertEq(_err(ret), EncipheredPerps.NotEnoughSigners.selector);
+        bytes memory signed = _two(BTC, 100_000e8, ts);
+        signed[63] = bytes1(uint8(signed[63]) ^ 1); // tamper with the price
+        (ok, ret) = _fill(id, signed);
+        assertEq(_err(ret), EncipheredPerps.NotEnoughSigners.selector);
+        (ok, ret) = _fill(id, _two(bytes32("ETH"), 100_000e8, ts)); // other feed
+        assertEq(_err(ret), EncipheredPerps.WrongFeed.selector);
+        (ok, ret) = _fill(id, ""); // no package
+        assertEq(_err(ret), EncipheredPerps.NoPrice.selector);
+        uint256 future = (block.timestamp + 61) * 1000;
+        (ok, ret) = _fill(id, _two(BTC, 100_000e8, future));
+        assertEq(_err(ret), EncipheredPerps.PriceOutOfWindow.selector);
+        assertFalse(ok);
+        assertEq(uint8(perps.getPosition(id).status), uint8(EncipheredPerps.Status.Pending));
+    }
+
+    function test_priceView() public view {
+        uint256 ts = block.timestamp * 1000;
+        (bool ok, bytes memory ret) =
+            address(perps).staticcall(abi.encodePacked(abi.encodeCall(perps.price, (0)), _two(BTC, 42e8, ts)));
+        assertTrue(ok);
+        (uint256 px, uint256 t) = abi.decode(ret, (uint256, uint256));
+        assertEq(px, 42e8);
+        assertEq(t, ts);
+    }
+
+    function test_signerChangesAreDelayed() public {
+        address[] memory next = new address[](1);
+        next[0] = vm.addr(0xB1);
+        vm.prank(alice);
+        vm.expectRevert(EncipheredPerps.NotOwner.selector);
+        perps.proposeSigners(next, 1);
+
+        vm.prank(owner);
+        perps.proposeSigners(next, 1);
+        vm.expectRevert(EncipheredPerps.TooEarly.selector);
+        perps.applySigners();
+        assertEq(perps.signers().length, 3); // old set still in force
+
+        vm.warp(block.timestamp + 2 days);
+        perps.applySigners(); // anyone
+        assertEq(perps.signers().length, 1);
+        assertEq(perps.signerThreshold(), 1);
+        assertEq(perps.signerIndex(vm.addr(keys[0])), 0);
+        assertEq(perps.signerIndex(next[0]), 1);
+    }
+
+    function test_removeSignerIsInstantAndCanStopPrices() public {
+        vm.startPrank(owner);
+        perps.removeSigner(vm.addr(keys[2]));
+        perps.removeSigner(vm.addr(keys[1]));
+        vm.stopPrank();
+        assertEq(perps.signers().length, 1);
+        uint256 id = _request();
+        uint256 ts = (block.timestamp + 10) * 1000;
+        vm.warp(block.timestamp + 10);
+        (, bytes memory ret) = _fill(id, _two(BTC, 100_000e8, ts)); // only key 0 still counts, threshold 2
+        assertEq(_err(ret), EncipheredPerps.NotEnoughSigners.selector);
+    }
+
+    function test_badSignerSets() public {
+        address[] memory s = new address[](2);
+        s[0] = address(1);
+        s[1] = address(1);
+        vm.startPrank(owner);
+        vm.expectRevert(EncipheredPerps.BadParam.selector);
+        perps.proposeSigners(s, 1); // duplicate
+        s[1] = address(2);
+        vm.expectRevert(EncipheredPerps.BadParam.selector);
+        perps.proposeSigners(s, 3); // threshold above count
+        vm.expectRevert(EncipheredPerps.BadParam.selector);
+        perps.proposeSigners(s, 0);
+        vm.stopPrank();
     }
 }

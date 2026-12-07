@@ -1,14 +1,5 @@
-// RedStone signed prices, shared by the web app and the keeper.
-// `sdk` is @redstone-finance/sdk (bundled in web/vendor/redstone.js for the browser).
-
-// Must match PrimaryProdDataServiceConsumerBase.getAuthorisedSignerIndex
-export const REDSTONE_PROD_SIGNERS = [
-  '0x8BB8F32Df04c8b654987DAaeD53D6B6091e3B774',
-  '0xdEB22f54738d54976C4c0fe5ce6d408E40d88499',
-  '0x51Ce04Be4b3E32572C4Ec9135221d0691Ba7d202',
-  '0xDD682daEC5A90dD295d14DA4b0bec9281017b5bE',
-  '0x9c5AE89C4Af6aA32cE58588DBaF90d18a855B6de',
-];
+// Signed prices from the Enciphered price signer (signer/signer.mjs), shared by the web app and keeper.
+// No dependencies: runs in browsers and Node 18+.
 
 // Anvil test accounts #7-#9: must match EncipheredPerpsLocal. Local development only.
 export const LOCAL_SIGNERS = [
@@ -17,68 +8,68 @@ export const LOCAL_SIGNERS = [
   '0xa0Ee7A142d267C1f36714E4a8F75612F20a79720',
 ];
 
-export const PACKAGE_INTERVAL_MS = 10_000; // RedStone signs a package every 10 s
+export const PACKAGE_INTERVAL_MS = 10_000; // the signer signs a package every 10 s
+const MAGIC = '454e435052494345'; // "ENCPRICE", must match EncipheredPerps.PRICE_MAGIC
 
-const plain = (p) => (typeof p.toObj === 'function' ? p.toObj() : p);
-const median = (xs) => {
-  const s = [...xs].sort((a, b) => a - b);
-  const m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
+const word = (v) => BigInt(v).toString(16).padStart(64, '0');
+const strip = (h) => (h.startsWith('0x') ? h.slice(2) : h);
+
+/** Calldata suffix for one package: feedId | price | timestampMs | signatures | count | magic (hex, no 0x). */
+export function encodePackage(pkg) {
+  const sigs = pkg.signatures.map(strip);
+  if (!sigs.length || sigs.length > 8 || sigs.some((s) => s.length !== 130)) throw new Error('bad signatures');
+  return strip(pkg.feedId) + word(pkg.price) + word(pkg.timestamp) + sigs.join('') + sigs.length.toString(16).padStart(2, '0') + MAGIC;
+}
 
 /**
- * @param sdk     { requestDataPackages, convertDataPackagesResponse }
- * @param config  { urls?: string[], signers: string[], uniqueSignersCount?: number }
- *                A URL may contain {feeds}, replaced by the requested symbols (e.g. BTC,ETH):
- *                our price proxy (api/redstone.js) uses it to ask the gateway for just those feeds.
+ * @param config  { url: string }   base URL of the price signer, e.g. https://prices.example.com
  */
-export function makeOracle(sdk, { urls, signers, uniqueSignersCount = 3, dataServiceId = 'redstone-primary-prod' }) {
-  const base = { dataServiceId, uniqueSignersCount, authorizedSigners: signers };
-  const list = urls && urls.length ? urls : null;
+export function makeOracle({ url }) {
+  const base = url.replace(/\/+$/, '');
 
-  async function request(symbols, historicalTimestamp) {
-    const params = { ...base, dataPackagesIds: symbols };
-    if (list) {
-      const feeds = [...symbols].sort().join(',');
-      params.urls = list.map((u) => u.replace('{feeds}', feeds));
-    }
-    if (historicalTimestamp) params.historicalTimestamp = historicalTimestamp;
-    return sdk.requestDataPackages(params);
+  async function get(path) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 8_000);
+    try {
+      const r = await fetch(base + path, { signal: ctl.signal });
+      const body = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(`price signer: ${body.error || 'HTTP ' + r.status}`);
+      return body;
+    } catch (e) {
+      if (e.name === 'AbortError') throw new Error('price signer: timed out');
+      if (e instanceof TypeError) throw new Error('price signer: unreachable');
+      throw e;
+    } finally { clearTimeout(t); }
   }
 
-  function summarise(resp, symbol) {
-    const pkgs = (resp[symbol] || []).map(plain);
-    if (!pkgs.length) throw new Error(`no ${symbol} price`);
-    const values = pkgs.map((p) => Number(p.dataPoints[0].value));
-    return { price: median(values), timestamp: pkgs[0].timestampMilliseconds, signers: pkgs.length };
-  }
+  const summarise = (p) => ({ price: Number(p.price) / 1e8, raw: BigInt(p.price), timestamp: p.timestamp, signers: p.signatures.length });
 
   return {
-    /** Latest prices for display: { BTC: { price, timestamp } } */
+    /** Latest prices for display: { BTC: { price, raw, timestamp, signers } } */
     async latest(symbols) {
-      const resp = await request(symbols);
+      const resp = await get(`/v1/latest?feeds=${symbols.join(',')}`);
       const out = {};
-      for (const s of symbols) {
-        try { out[s] = summarise(resp, s); } catch { /* feed missing */ }
-      }
+      for (const s of symbols) if (resp[s]) out[s] = summarise(resp[s]);
       return out;
     },
 
-    /** Signed price at a 10 s boundary in the past. */
+    /** First signed price at or after a time (up to 60 s later). */
     async at(symbol, timestampMs) {
-      const ts = Math.floor(timestampMs / PACKAGE_INTERVAL_MS) * PACKAGE_INTERVAL_MS;
-      return summarise(await request([symbol], ts), symbol);
+      const resp = await get(`/v1/at/${Math.floor(timestampMs)}?feeds=${symbol}`);
+      return summarise(resp[symbol]);
     },
 
     /**
-     * Payload to append to a transaction's calldata (hex, no 0x), plus the price it carries.
-     * Pass timestampMs for a historical package (challenges, fills of older requests).
+     * Package to append to a transaction's calldata (hex, no 0x), plus the price it carries.
+     * Pass timestampMs for the first package at or after that time (fills, challenges); omit for the latest.
      */
     async payload(symbol, timestampMs) {
-      const ts = timestampMs ? Math.floor(timestampMs / PACKAGE_INTERVAL_MS) * PACKAGE_INTERVAL_MS : undefined;
-      const resp = await request([symbol], ts);
-      const info = summarise(resp, symbol);
-      return { ...info, hex: sdk.convertDataPackagesResponse({ [symbol]: resp[symbol] }, 'hex') };
+      const resp = timestampMs
+        ? await get(`/v1/at/${Math.floor(timestampMs)}?feeds=${symbol}`)
+        : await get(`/v1/latest?feeds=${symbol}`);
+      const p = resp[symbol];
+      if (!p) throw new Error(`price signer: no ${symbol} price`);
+      return { ...summarise(p), hex: encodePackage(p) };
     },
   };
 }

@@ -8,7 +8,7 @@ import {
   PERPS_ABI, ERC20_ABI, STATUS, S as ST, KEY_MESSAGE, makeCore,
   liquidationPrice, pnlOf, estimateFees,
 } from './core.js';
-import { makeOracle, REDSTONE_PROD_SIGNERS, LOCAL_SIGNERS, fillTimestamp } from './oracle.js';
+import { makeOracle, fillTimestamp } from './oracle.js';
 
 const $ = (id) => document.getElementById(id);
 const core = makeCore({ keccak256, encodeAbiParameters, toHex, hexToBytes, bytesToHex });
@@ -32,11 +32,10 @@ const pub = createPublicClient({ chain, transport: http(net.rpc) });
 const perpsParam = /^0x[0-9a-fA-F]{40}$/.test(qs.get('perps') || '') ? qs.get('perps') : null;
 const PERPS = perpsParam ? getAddress(perpsParam) : net.perps ? getAddress(net.perps) : null;
 if (perpsParam && /^\d+$/.test(qs.get('from') || '')) net.deployBlock = BigInt(qs.get('from'));
-const LOCAL_ORACLE = net.oracle.signers === 'local';
-// The RedStone SDK is ~1 MB, so load it after the page is up.
-const oracleReady = import('../vendor/redstone.js?v=1').then((sdk) =>
-  makeOracle(sdk, { urls: net.oracle.urls.map((u) => (u.startsWith('/') ? location.origin + u : u)), signers: LOCAL_ORACLE ? LOCAL_SIGNERS : REDSTONE_PROD_SIGNERS }));
-const toPx = (n) => BigInt(Math.round(n * 1e8)); // RedStone values -> 8-decimal bigint
+const LOCAL_ORACLE = !!net.localPrices;
+const PRICE_URL = new URLSearchParams(location.search).get('prices') || net.prices;
+const oracleReady = Promise.resolve(makeOracle({ url: PRICE_URL }));
+const toPx = (n) => BigInt(Math.round(n * 1e8)); // USD price -> 8-decimal bigint
 
 // ---------------------------------------------------------------- state
 const S = {
@@ -56,8 +55,9 @@ function say(el, text, err = false) { $(el).textContent = text; $(el).classList.
 const ERROR_TEXT = {
   PriceOutOfWindow: 'That signed price is outside the fill window for this order.',
   StalePrice: 'The signed price is too old.',
-  SignerNotAuthorised: 'The price was not signed by an authorised RedStone signer.',
-  InsufficientNumberOfUniqueSigners: 'Not enough RedStone signers on that price.',
+  NoPrice: 'No signed price was attached.',
+  WrongFeed: 'The signed price is for another market.',
+  NotEnoughSigners: 'The price was not signed by enough of the contract\'s price signers.',
   PoolCapacity: 'Not enough free pool liquidity.',
   BadStatus: 'That position is not in the right state for this action.',
   TooEarly: 'Too early for that.',
@@ -72,9 +72,7 @@ function errText(e) {
   }
   if (e instanceof BaseError) return e.shortMessage || e.message;
   const msg = e?.message || String(e);
-  const proxyErr = msg.match(/"error":"([^"]{1,120})"/)?.[1]; // from api/redstone.js
-  if (proxyErr) return `Prices are unavailable right now (${proxyErr}).`;
-  if (msg.includes('redstone-primary-prod')) return "RedStone's price servers did not answer. Check your connection and try again.";
+  if (msg.startsWith('price signer:')) return `Prices are unavailable right now (${msg.slice(14)}).`;
   return msg;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -83,13 +81,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 $('netChip').textContent = net.name;
 if (!PERPS) {
   $('bannerDeploy').classList.add('show');
-  $('bannerDeploy').textContent = `Contracts are not deployed on ${net.name} yet. Prices below are live RedStone signed prices.`;
+  $('bannerDeploy').textContent = `Contracts are not deployed on ${net.name} yet. Prices below are live signed prices.`;
 }
 if (net.mock) {
   $('bannerNet').classList.add('show');
   $('bannerNet').textContent = LOCAL_ORACLE
     ? 'Local network: faucet USDC, prices signed by local test keys.'
-    : 'Test network: faucet USDC. Prices are real RedStone signed prices.';
+    : 'Test network: faucet USDC. Prices are real signed prices.';
   $('dev').hidden = false;
   for (const b of document.querySelectorAll('.localOnly')) b.hidden = !LOCAL_ORACLE;
 }
@@ -137,8 +135,7 @@ $('mkts').addEventListener('click', (e) => {
 const HISTORY_POINTS = 30, HISTORY_STEP = 120_000; // one hour of signed prices, 2 minutes apart
 async function loadHistory(symbol) {
   const oracle = await oracleReady;
-  // On a fixed 2-minute grid, so every visitor asks for the same timestamps and the
-  // price proxy's cache answers them (RedStone allows 1 request/s per API key).
+  // On a fixed 2-minute grid, so every visitor asks for the same timestamps and caches can answer them.
   const end = Math.floor((Date.now() - 150_000) / HISTORY_STEP) * HISTORY_STEP;
   const times = Array.from({ length: HISTORY_POINTS }, (_, k) => end - (HISTORY_POINTS - 1 - k) * HISTORY_STEP);
   const out = [];
@@ -156,7 +153,7 @@ async function refreshPrice(full = false) {
     const latest = await oracle.latest(S.markets.map((x) => x.symbol));
     for (const x of S.markets) if (latest[x.symbol]) S.marks[x.id] = toPx(latest[x.symbol].price);
     const cur = latest[m.symbol];
-    if (!cur) throw new Error(`no ${m.symbol} price from RedStone`);
+    if (!cur) throw new Error(`price signer: no ${m.symbol} price`);
     S.price = toPx(cur.price); S.priceAge = cur.timestamp / 1000;
     $('kPrice').textContent = px(S.price);
     $('kAge').textContent = ago(S.priceAge);
@@ -174,7 +171,7 @@ async function refreshPrice(full = false) {
     renderForm();
   } catch (e) {
     $('chartEmpty').hidden = false;
-    $('chartEmpty').textContent = 'Could not load RedStone prices: ' + errText(e);
+    $('chartEmpty').textContent = 'Could not load prices: ' + errText(e);
   }
 }
 
@@ -213,7 +210,7 @@ function drawChart() {
   for (const p of mine) { tag(Number(p.entryPrice), 'entry', '#8d8d93', [2, 3]); tag(Number(p.liq), 'liq', '#ef5b68', [4, 4]); }
   tag(Number(h[h.length - 1].price), px(h[h.length - 1].price), '#ecebe6', [3, 4]);
   ctx.fillStyle = '#6f6f76'; ctx.textBaseline = 'alphabetic'; ctx.font = '12.5px Geist, sans-serif';
-  ctx.fillText(`${S.markets[S.m]?.symbol}/USD · RedStone signed prices · ${h.length} points`, 10, H - 8);
+  ctx.fillText(`${S.markets[S.m]?.symbol}/USD · signed prices · ${h.length} points`, 10, H - 8);
 }
 const chartRO = new ResizeObserver(drawChart); chartRO.observe($('chartBox'));
 
@@ -298,7 +295,7 @@ async function refreshAccount() {
 async function send(fn, args, msgEl, payloadHex) {
   let hash;
   if (payloadHex) {
-    // RedStone payload rides at the end of the calldata
+    // the signed price package rides at the end of the calldata
     const data = encodeFunctionData({ abi: perpsAbi, functionName: fn, args }) + payloadHex;
     await pub.call({ account: S.account, to: PERPS, data }); // surfaces reverts before the wallet prompt
     hash = await S.wallet.sendTransaction({ account: S.account, chain, to: PERPS, data });
@@ -569,7 +566,7 @@ $('dev').addEventListener('click', async (e) => {
   const b = e.target.closest('button[data-mv]'); if (!b || !LOCAL_ORACLE) return;
   try {
     const sym = S.markets[S.m].symbol;
-    const r = await fetch(`${net.oracle.urls[0]}/move?symbol=${sym}&pct=${b.dataset.mv}`, { method: 'POST' });
+    const r = await fetch(`${PRICE_URL}/move?symbol=${sym}&pct=${b.dataset.mv}`, { method: 'POST' });
     if (!r.ok) throw new Error('local oracle refused');
     say('tMsg', `${sym} test price moves ${b.dataset.mv}% from the next signed package.`);
     setTimeout(() => { refreshPrice(); renderPositions(); }, 11_000);
