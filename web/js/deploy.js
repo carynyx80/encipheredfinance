@@ -42,7 +42,7 @@ async function loadSigners() {
   S.signers = null;
   $('signerInfo').textContent = 'Reading the price signer address…';
   if (S.chainId === 31337) { $('signerInfo').textContent = 'Price signers: the Anvil test keys (local only).'; return; }
-  const url = net().prices; // never from the page URL: a crafted link must not choose who signs prices
+  const url = new URL(net().prices, location.origin).href.replace(/\/$/, ''); // never from the page URL: a crafted link must not choose who signs prices
   try {
     const r = await fetch(`${url}/v1/signers`, { cache: 'no-cache' });
     const { signers } = await r.json();

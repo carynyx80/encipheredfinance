@@ -33,7 +33,7 @@ const perpsParam = /^0x[0-9a-fA-F]{40}$/.test(qs.get('perps') || '') ? qs.get('p
 const PERPS = perpsParam ? getAddress(perpsParam) : net.perps ? getAddress(net.perps) : null;
 if (perpsParam && /^\d+$/.test(qs.get('from') || '')) net.deployBlock = BigInt(qs.get('from'));
 const LOCAL_ORACLE = !!net.localPrices;
-const PRICE_URL = new URLSearchParams(location.search).get('prices') || net.prices;
+const PRICE_URL = new URL(new URLSearchParams(location.search).get('prices') || net.prices, location.origin).href.replace(/\/$/, '');
 const oracleReady = Promise.resolve(makeOracle({ url: PRICE_URL }));
 const toPx = (n) => BigInt(Math.round(n * 1e8)); // USD price -> 8-decimal bigint
 

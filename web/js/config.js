@@ -3,7 +3,9 @@
 // prices: the price signer service (signer/signer.mjs). It signs Hyperliquid's oracle price every 10 s
 //         with keys the contract is configured to trust. localPrices: true = the local fake-price signer
 //         (scripts/local-oracle.mjs), which also shows the test-price buttons.
-export const PRICE_SIGNER = 'https://prices.encipheredfinance.xyz';
+// Served through the site itself (a Vercel rewrite to https://prices.encipheredfinance.xyz, see vercel.json),
+// so browsers never need to reach a second domain.
+export const PRICE_SIGNER = '/prices';
 
 export const NETWORKS = {
   99901: {
