@@ -28,7 +28,10 @@ const chain = defineChain({
   contracts: net.multicall3 ? { multicall3: { address: net.multicall3 } } : undefined,
 });
 const pub = createPublicClient({ chain, transport: http(net.rpc) });
-const PERPS = net.perps ? getAddress(net.perps) : null;
+// ?perps=0x..&from=<block> opens a contract that is not in config.js yet (the /deploy page links here)
+const perpsParam = /^0x[0-9a-fA-F]{40}$/.test(qs.get('perps') || '') ? qs.get('perps') : null;
+const PERPS = perpsParam ? getAddress(perpsParam) : net.perps ? getAddress(net.perps) : null;
+if (perpsParam && /^\d+$/.test(qs.get('from') || '')) net.deployBlock = BigInt(qs.get('from'));
 const LOCAL_ORACLE = net.oracle.signers === 'local';
 // The RedStone SDK is ~1 MB, so load it after the page is up.
 const oracleReady = import('../vendor/redstone.js?v=1').then((sdk) =>

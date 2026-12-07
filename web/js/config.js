@@ -8,8 +8,9 @@ export const NETWORKS = {
     name: 'Elysium',
     rpc: 'https://rpc.elysium.kinetiq.xyz', // shared public RPC; use a provider endpoint for production
     explorer: 'https://elysium.kinetiq.xyz/explorer',
-    perps: '', // set after running script/DeployElysium.s.sol
+    perps: '', // set after running script/DeployElysium.s.sol or /deploy
     deployBlock: 0n,
+    usdc: '0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65', // Kinetiq canonical USDC (6 dp)
     multicall3: '0xcA11bde05977b3631167028862bE2a173976CA11',
     logChunk: 10000n,
     mock: false,
@@ -34,6 +35,8 @@ export const NETWORKS = {
     explorer: 'https://arbiscan.io',
     perps: '', // set after running script/DeployArbitrum.s.sol
     deployBlock: 0n,
+    usdc: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831', // native USDC
+    sequencerFeed: '0xFdB631F5EE196F0ed6FAa767959853A9F217697D',
     multicall3: '0xcA11bde05977b3631167028862bE2a173976CA11',
     logChunk: 200000n,
     mock: false,
@@ -54,6 +57,9 @@ export const NETWORKS = {
 
 // Markets every deployment adds (DeployBase._addMarkets), used for prices before a contract is configured.
 export const SYMBOLS = ['BTC', 'ETH', 'SOL'];
+
+// Owner and fee recipient of every deployment. Never holds trader or pool funds.
+export const COMPANY = '0x0B6a2a3AB3189B7643e3B81F4e67a9aF78FBDF58';
 
 // The app uses ?chain=99801 (etc.) to pick another network; otherwise this one.
 export const DEFAULT_CHAIN = 99901;

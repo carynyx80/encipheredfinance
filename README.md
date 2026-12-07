@@ -91,6 +91,10 @@ After changing `scripts/*-entry.js`, run `npm run build:vendor` and bump the `?v
 
 ## Deploy to Elysium mainnet
 
+**From the browser (no tools needed):** open `/deploy` on the site (e.g. https://encipheredfinance.vercel.app/deploy), connect the deploying wallet on Elysium, tick the confirmation and press Deploy. The wallet signs each step: deploy, three markets, and an ownership offer to the company wallet (skipped if the company wallet deploys). The page then links to the app on the new contract, can seed the pool, and shows an **Accept ownership** button when the company wallet connects. Progress is saved in the browser, so a rejected step can be resumed. After changing the contract, run `npm run build:deploy` to refresh `web/artifacts/bytecode.json`.
+
+**From the command line:**
+
 You need HYPE on Elysium for gas in the deployer wallet. Use a hardware wallet (`--ledger`) or `--interactive`; never put a private key in a file or chat. Confirm RedStone's licence first (see above).
 
 1. Deploy:

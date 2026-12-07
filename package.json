@@ -9,7 +9,8 @@
     "build:vendor": "esbuild scripts/viem-entry.js --bundle --format=esm --minify --outfile=web/vendor/viem.js && esbuild scripts/redstone-entry.js --bundle --format=esm --minify --platform=browser --define:process.env.NODE_ENV='\"production\"' --define:global=globalThis --outfile=web/vendor/redstone.js",
     "test:contracts": "cd contracts && forge test",
     "oracle:local": "node scripts/local-oracle.mjs",
-    "test:e2e": "node scripts/test-redstone-local.mjs"
+    "test:e2e": "node scripts/test-redstone-local.mjs",
+    "build:deploy": "cd contracts && forge build && cd .. && node scripts/build-deploy-artifacts.mjs"
   },
   "engines": {
     "node": ">=18"
