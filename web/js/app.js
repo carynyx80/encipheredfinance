@@ -137,11 +137,13 @@ $('mkts').addEventListener('click', (e) => {
 const HISTORY_POINTS = 30, HISTORY_STEP = 120_000; // one hour of signed prices, 2 minutes apart
 async function loadHistory(symbol) {
   const oracle = await oracleReady;
-  const end = Date.now() - 20_000;
+  // On a fixed 2-minute grid, so every visitor asks for the same timestamps and the
+  // price proxy's cache answers them (RedStone allows 1 request/s per API key).
+  const end = Math.floor((Date.now() - 150_000) / HISTORY_STEP) * HISTORY_STEP;
   const times = Array.from({ length: HISTORY_POINTS }, (_, k) => end - (HISTORY_POINTS - 1 - k) * HISTORY_STEP);
   const out = [];
-  for (let k = 0; k < times.length; k += 6) { // a few requests at a time
-    const batch = await Promise.all(times.slice(k, k + 6).map((t) => oracle.at(symbol, t).catch(() => null)));
+  for (let k = 0; k < times.length; k += 2) { // two requests at a time
+    const batch = await Promise.all(times.slice(k, k + 2).map((t) => oracle.at(symbol, t).catch(() => null)));
     for (const b of batch) if (b) out.push({ time: b.timestamp / 1000, price: toPx(b.price) });
   }
   return out;

@@ -27,7 +27,8 @@ const UNLOCKED = process.env.KEEPER_UNLOCKED_ADDRESS; // local Anvil only
 const POLL = Number(process.env.POLL_SECONDS || 30) * 1000;
 const CHUNK = BigInt(process.env.LOG_CHUNK || 10000);
 const SCAN_STEP = Number(process.env.SCAN_STEP_SECONDS || 60) * 1000;
-const MAX_SCAN = Number(process.env.MAX_SCAN_REQUESTS || 3000);
+const MAX_SCAN = Number(process.env.MAX_SCAN_REQUESTS || 1200); // ~22 min at 1 request/s, inside the 30 min challenge window
+const HISTORY_GAP_MS = Number(process.env.HISTORY_GAP_MS || (process.env.ORACLE_SIGNERS === 'local' ? 0 : 1100));
 const LOCAL = process.env.ORACLE_SIGNERS === 'local';
 const DEFAULT_URLS = 'https://www.encipheredfinance.xyz/api/redstone/f/{feeds}';
 const URLS = (process.env.ORACLE_URLS || (LOCAL ? '' : DEFAULT_URLS)).split(',').map((s) => s.trim()).filter(Boolean);
@@ -105,13 +106,27 @@ async function findCrossing(symbol, p) {
   const times = [];
   for (const [a, b] of gaps) for (let t = a; t <= b && times.length < MAX_SCAN; t += SCAN_STEP) times.push(t);
   if (times.length >= MAX_SCAN) console.warn(`position ${p.id}: history scan capped at ${MAX_SCAN} prices`);
-  for (let k = 0; k < times.length; k += 8) {
-    const batch = await Promise.all(times.slice(k, k + 8).map((t) => oracle.at(symbol, t).catch(() => null)));
-    for (const b of batch) {
-      if (!b) continue;
-      record(symbol, b.timestamp, toPx(b.price));
-      if (b.timestamp >= from && b.timestamp <= to && crosses(p, toPx(b.price))) return b.timestamp;
-    }
+  // One request at a time, paced: RedStone allows 1 request/s per API key.
+  let missing = 0;
+  for (const t of times) {
+    const b = await atPaced(symbol, t);
+    if (!b) { missing++; continue; }
+    record(symbol, b.timestamp, toPx(b.price));
+    if (b.timestamp >= from && b.timestamp <= to && crosses(p, toPx(b.price))) return b.timestamp;
+  }
+  // A scan with holes is not a clean verdict: return undefined so the next tick scans again.
+  if (missing) { console.warn(`position ${p.id}: ${missing} historical prices unavailable, will rescan`); return undefined; }
+  return null;
+}
+
+let lastHistoryCall = 0;
+async function atPaced(symbol, t) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const wait = lastHistoryCall + HISTORY_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastHistoryCall = Date.now();
+    try { return await oracle.at(symbol, t); } catch { /* rate limited or missing; back off */ }
+    await new Promise((r) => setTimeout(r, 2_000 * (attempt + 1)));
   }
   return null;
 }
@@ -141,7 +156,11 @@ async function tick() {
         if (now > p.openTime + maxDur) await tx('expire', [id]);
         else if (p.status === S.ClosePending) await fill('fillClose', id, symbol, p.closeTime);
       } else if (p.status === S.Closing) {
-        if (!verdicts.has(id)) verdicts.set(id, await findCrossing(symbol, p));
+        if (!verdicts.has(id)) {
+          const v = await findCrossing(symbol, p);
+          if (v === undefined) continue; // incomplete scan: neither challenge nor settle yet
+          verdicts.set(id, v);
+        }
         const ts = verdicts.get(id);
         if (ts !== null && now <= p.settleAfter) {
           const proof = await oracle.payload(symbol, ts);

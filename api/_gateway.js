@@ -12,6 +12,9 @@
 //   <GATEWAY>/v2/data-packages/historical-by-data-feeds/<service>/<ts>?dataFeedIds=<FEEDS>
 // If the gateway answers 404 to that, the plain latest/historical path is tried
 // and the answer is cut down to the requested feeds.
+//
+// RedStone allows 1 request per second per key and hands out two (gateway, key)
+// pairs: the second is tried when the first is rate-limited or down.
 
 export const DEFAULT_GATEWAY = 'https://oracle-gateway.a.redstone.finance';
 export const DEFAULT_FEEDS = ['BTC', 'ETH', 'SOL'];
@@ -19,6 +22,8 @@ const SERVICES = new Set(['redstone-primary-prod']);
 const STEP_MS = 10_000;
 const MAX_AGE_MS = 15 * 24 * 3600 * 1000; // positions expire after 14 days; challenges look back that far
 const TIMEOUT_MS = 8_000;
+const SETTLED_MS = 120_000; // history older than this is final and can be cached for good
+const MIN_SIGNERS = 3;      // what the contract needs; never cache a package set with fewer
 
 const fail = (status, message) => ({
   status,
@@ -58,13 +63,44 @@ async function get(url, apiKey, fetchImpl) {
 
 /**
  * @param path    request path after /api/redstone/
- * @param opts    { apiKey, gateway, feeds, fetchImpl, now }
+ * @param opts    { targets: [{ gateway, apiKey }], feeds, fetchImpl, now }
+ *                (or apiKey + gateway for a single target)
  * @returns       { status, headers, body }
  */
-export async function forward(path, { apiKey, gateway = DEFAULT_GATEWAY, feeds = DEFAULT_FEEDS, fetchImpl = fetch, now = Date.now() } = {}) {
+export async function forward(path, opts = {}) {
+  const { feeds = DEFAULT_FEEDS, fetchImpl = fetch, now = Date.now() } = opts;
+  const targets = (opts.targets || [{ gateway: opts.gateway || DEFAULT_GATEWAY, apiKey: opts.apiKey }])
+    .filter((t) => t && t.gateway);
   const req = parsePath(path, feeds, now);
   if (typeof req === 'string') return fail(400, req);
 
+  let last = fail(502, 'price gateway unreachable');
+  for (const t of targets) {
+    last = await fromTarget(req, t, fetchImpl);
+    if (last.status === 200) break;
+    if (last.status !== 429 && last.status !== 502 && last.status !== 504) break;
+  }
+  if (last.status !== 200) return last;
+
+  const data = last.data;
+  const settled = req.kind === 'historical' && req.ts < now - SETTLED_MS
+    && req.feeds.every((f) => (data[f] || []).length >= MIN_SIGNERS);
+  return {
+    status: 200,
+    headers: {
+      'content-type': 'application/json',
+      // Signed packages never change, so settled history is cached for good and shared
+      // by every visitor. Latest (and very recent) answers are shared for 5 s, half of
+      // RedStone's 10 s signing interval.
+      'cache-control': settled
+        ? 'public, max-age=86400, s-maxage=31536000, immutable'
+        : 'public, max-age=0, s-maxage=5, stale-while-revalidate=5',
+    },
+    body: JSON.stringify(data),
+  };
+}
+
+async function fromTarget(req, { gateway, apiKey }, fetchImpl) {
   const base = gateway.replace(/\/+$/, '');
   const tail = req.kind === 'historical' ? `/${req.ts}` : '';
   const ids = encodeURIComponent(req.feeds.join(','));
@@ -76,8 +112,9 @@ export async function forward(path, { apiKey, gateway = DEFAULT_GATEWAY, feeds =
     r = await get(byFeeds, apiKey, fetchImpl);
     if (r.status === 404) r = await get(plain, apiKey, fetchImpl);
   } catch (e) {
-    return fail(502, e.name === 'AbortError' ? 'price gateway timed out' : 'price gateway unreachable');
+    return e.name === 'AbortError' ? fail(504, 'price gateway timed out') : fail(502, 'price gateway unreachable');
   }
+  if (r.status === 429) return { ...fail(429, 'price gateway rate limit, try again in a second'), headers: { 'content-type': 'application/json', 'cache-control': 'no-store', 'retry-after': '1' } };
   if (r.status === 401 || r.status === 403) {
     return fail(502, apiKey ? 'price gateway refused the API key' : 'REDSTONE_API_KEY is not set on the server');
   }
@@ -88,17 +125,5 @@ export async function forward(path, { apiKey, gateway = DEFAULT_GATEWAY, feeds =
   const out = {};
   for (const f of req.feeds) if (Array.isArray(data?.[f])) out[f] = data[f];
   if (!Object.keys(out).length) return fail(502, 'price gateway had no packages for these feeds');
-
-  return {
-    status: 200,
-    headers: {
-      'content-type': 'application/json',
-      // Signed packages never change: historical answers can be cached for good.
-      // Latest answers are shared for 5 s, half of RedStone's 10 s signing interval.
-      'cache-control': req.kind === 'historical'
-        ? 'public, max-age=86400, s-maxage=31536000, immutable'
-        : 'public, max-age=0, s-maxage=5, stale-while-revalidate=5',
-    },
-    body: JSON.stringify(out),
-  };
+  return { status: 200, data: out };
 }
