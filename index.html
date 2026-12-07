@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enciphered Finance</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* VOICE  occasion: a product landing page for a private derivatives venue, quiet and exact
+   IDEA   a sealed order ticket: the same order shown twice, once as you see it, once as the market sees it
+   PICTURE the two tickets side by side, the public one endlessly re-scrambling; then a live leverage chart and a working terminal
+   COLOUR night ground #0a0a0b in both themes, bone ink, long green, short red; one paper band for the explainer
+   TYPE   Geist 300 large for titles + Geist; Geist Mono only for ciphertext and prices
+   LAYOUT title across the top, tickets beneath in two columns, stats row; phone stacks title, tickets, stats */
+:root{color-scheme:dark;--bg:#0a0a0b;--panel:#111113;--panel2:#16161a;--line:#24242a;--ink:#ecebe6;--mute:#8d8d93;--long:#35c27f;--short:#ef5b68;--paper:#f0efe9;--pink:#111;--sans:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);overflow-x:clip;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding-block:clamp(48px,7vw,104px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+h1,h2,h3{font-weight:300;letter-spacing:-.025em;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(40px,6.4vw,76px)}
+h2{font-size:clamp(32px,4.2vw,52px)}
+h3{font-size:20px;font-weight:500;letter-spacing:-.01em}
+p{margin:0}
+.lead{color:var(--mute);font-size:17px;max-width:62ch}
+.mono{font-family:var(--mono)}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 20px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font:500 15px var(--sans);text-decoration:none;cursor:pointer;white-space:nowrap}
+.btn:hover{border-color:#55555c}
+.btn.solid{background:var(--ink);color:#0a0a0b;border-color:var(--ink)}
+.btn.solid:hover{background:#fff}
+.btn:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+
+/* nav */
+nav{position:sticky;top:0;z-index:20;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;align-items:center;gap:24px;min-height:64px;padding:0 max(5vw,16px)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:500;text-decoration:none;font-size:17px}
+.links{display:flex;gap:22px;margin-left:auto;font-size:15px;color:var(--mute)}
+.links a{text-decoration:none}.links a:hover{color:var(--ink)}
+
+/* hero */
+.hero{padding-top:clamp(40px,6vw,88px)}
+.hero-top{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:32px;align-items:end;margin-bottom:40px}
+.hero-top .lead{margin-bottom:22px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.tickets{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
+.ticket{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px 22px 18px;position:relative;overflow:hidden}
+.ticket header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;font-size:14px;color:var(--mute)}
+.ticket header b{color:var(--ink);font-weight:500;font-size:15px}
+.tag{font-size:13px;padding:3px 10px;border-radius:999px;border:1px solid var(--line)}
+.row{display:flex;justify-content:space-between;gap:16px;padding:11px 0;border-top:1px solid var(--line);font-size:15px}
+.row span:first-child{color:var(--mute)}
+.row span:last-child{font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:clip}
+.ticket.pub .row span:last-child{color:#b8b8bd}
+.ticket.pub .row.open span:last-child{color:var(--ink)}
+.ticket footer{margin-top:10px;font-size:13px;color:var(--mute);display:flex;align-items:center;gap:8px}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--long);flex:none}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:40px;border-top:1px solid var(--line)}
+.stats div{padding:20px 0 0}
+.stats b{display:block;font:300 clamp(30px,3.6vw,44px)/1 var(--sans);letter-spacing:-.03em}
+.stats span{font-size:14px;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin-top:18px}
+
+/* leverage explainer on paper */
+.paper{background:var(--paper);color:#121214}
+.paper .lead{color:#5d5d63}
+.lev{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:clamp(24px,4vw,56px);align-items:stretch}
+.lev-ctl{display:flex;flex-direction:column;gap:20px}
+.big{font:300 clamp(56px,7vw,92px)/1 var(--sans);letter-spacing:-.04em}
+.range{width:100%;accent-color:#121214;height:44px}
+.lev-status{font-size:15px;line-height:1.5;border-top:1px solid #d6d5ce;padding-top:14px}
+.lev-status b{font-weight:600}
+.fig{position:relative;min-height:380px;background:#fff;border:1px solid #dcdbd4;border-radius:14px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.fig text{font:13px var(--sans);paint-order:stroke;stroke:#fff;stroke-width:4px}
+
+/* terminal */
+.term-head{display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap;margin-bottom:28px}
+.term{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.t-bar{display:flex;align-items:center;gap:22px;padding:12px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.mkts{display:flex;gap:4px}
+.mkts button{min-height:36px;padding:0 12px;border-radius:8px;border:1px solid transparent;background:none;color:var(--mute);font:500 14px var(--sans);cursor:pointer}
+.mkts button[aria-pressed=true]{background:var(--panel2);border-color:var(--line);color:var(--ink)}
+.kv{display:flex;flex-direction:column;font-size:13px;color:var(--mute)}
+.kv b{font:500 14px var(--mono);color:var(--ink);white-space:nowrap}
+.t-grid{display:grid;grid-template-columns:minmax(0,1fr) 230px 290px}
+.chart{position:relative;min-height:420px;border-right:1px solid var(--line)}
+.chart canvas{position:absolute;inset:0;width:100%;height:100%}
+.book{border-right:1px solid var(--line);font:13px var(--mono);display:flex;flex-direction:column}
+.book h4,.form h4{margin:0;padding:10px 12px;font:500 13px var(--sans);color:var(--mute);border-bottom:1px solid var(--line)}
+.b-row{display:grid;grid-template-columns:1fr 1fr;padding:2.5px 12px;background:linear-gradient(to left,var(--c) var(--w),transparent var(--w))}
+.b-row span:last-child{text-align:right;color:var(--mute)}
+.ask{--c:rgba(239,91,104,.12)}.ask span:first-child{color:var(--short)}
+.bid{--c:rgba(53,194,127,.12)}.bid span:first-child{color:var(--long)}
+.spread{padding:7px 12px;border-block:1px solid var(--line);display:flex;justify-content:space-between;color:var(--ink)}
+.form{padding-bottom:14px}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:12px 12px 0}
+.seg button{min-height:42px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--mute);font:500 15px var(--sans);cursor:pointer}
+.seg button[aria-pressed=true].l{background:var(--long);border-color:var(--long);color:#05170e}
+.seg button[aria-pressed=true].s{background:var(--short);border-color:var(--short);color:#1f0508}
+.fld{padding:12px 12px 0}
+.fld label{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);margin-bottom:6px}
+.fld input[type=number]{width:100%;min-height:44px;background:var(--bg);border:1px solid var(--line);border-radius:9px;color:var(--ink);font:16px var(--mono);padding:0 12px}
+.fld input[type=range]{width:100%;accent-color:var(--ink);height:32px}
+.pct{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.pct button{min-height:34px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--mute);font:13px var(--sans);cursor:pointer}
+.pct button:hover{color:var(--ink)}
+.est{padding:12px 12px 0;font-size:13px}
+.est div{display:flex;justify-content:space-between;padding:3px 0;color:var(--mute)}
+.est b{font:500 13px var(--mono);color:var(--ink)}
+.seal{display:block;width:calc(100% - 24px);margin:14px 12px 0;min-height:46px;border-radius:10px;border:0;background:var(--ink);color:#0a0a0b;font:600 15px var(--sans);cursor:pointer}
+.seal:hover{background:#fff}
+.fine{padding:10px 12px 0;font-size:13px;color:var(--mute);line-height:1.45}
+.pos{border-top:1px solid var(--line)}
+.pos-head{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px;flex-wrap:wrap}
+.pos-head h4{margin:0;font:500 14px var(--sans)}
+.toggle{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);cursor:pointer;min-height:36px}
+.toggle input{width:18px;height:18px;accent-color:var(--ink)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font:500 13px var(--sans);color:var(--mute);text-align:right;padding:8px 16px;border-top:1px solid var(--line);white-space:nowrap}
+td{font-family:var(--mono);text-align:right;padding:9px 16px;border-top:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+td.up{color:var(--long)}td.dn{color:var(--short)}
+td.x button{background:none;border:1px solid var(--line);color:var(--mute);border-radius:7px;min-height:30px;padding:0 10px;font:13px var(--sans);cursor:pointer}
+.empty td{text-align:center;color:var(--mute);font-family:var(--sans);padding:22px}
+
+/* how it works */
+.steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-top:40px}
+.step{border:1px solid var(--line);border-radius:14px;padding:22px;background:var(--panel)}
+.step svg{display:block;width:100%;height:150px;margin-bottom:18px}
+.step p{color:var(--mute);margin-top:8px}
+
+/* audience */
+.aud{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin-top:40px;border-top:1px solid var(--line)}
+.aud div{padding:24px 24px 0 0}
+.aud div+div{padding-left:24px;border-left:1px solid var(--line)}
+.aud p{color:var(--mute);margin-top:10px;font-size:15px}
+
+/* about + faq */
+.split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:clamp(28px,5vw,72px)}
+.about p+p{margin-top:16px}
+.about p{color:#c4c4c8;font-size:18px;line-height:1.6}
+details{border-top:1px solid var(--line)}
+details:last-child{border-bottom:1px solid var(--line)}
+summary{list-style:none;display:flex;justify-content:space-between;gap:16px;padding:20px 0;cursor:pointer;font-size:18px}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"+";color:var(--mute);font-weight:300;font-size:22px;line-height:1}
+details[open] summary::after{content:"\2212"}
+details p{color:var(--mute);padding:0 0 20px;max-width:64ch}
+.close{border-top:1px solid var(--line);text-align:left}
+.close .wrap{display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap}
+footer.site{border-top:1px solid var(--line);padding:28px max(5vw,16px);font-size:14px;color:var(--mute)}
+footer.site .wrap{display:flex;gap:24px;flex-wrap:wrap;align-items:center}
+footer.site .wrap span{margin-right:auto}
+
+@media(max-width:1060px){.t-grid{grid-template-columns:minmax(0,1fr) 270px}.chart{grid-column:1/-1;border-right:0;border-bottom:1px solid var(--line);min-height:340px}.aud{grid-template-columns:repeat(2,minmax(0,1fr))}.aud div:nth-child(3){border-left:0;padding-left:0}}
+@media(max-width:860px){.hero-top,.lev,.split{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.links a:not(.keep){display:none}}
+@media(max-width:600px){.tickets{grid-template-columns:minmax(0,1fr)}.stats{grid-template-columns:repeat(2,minmax(0,1fr));row-gap:16px}.t-grid{grid-template-columns:minmax(0,1fr)}.book{border-right:0;border-bottom:1px solid var(--line)}.aud{grid-template-columns:minmax(0,1fr)}.aud div,.aud div+div{padding:20px 0 0;border-left:0}.fig{min-height:300px}nav .btn{display:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="logo" href="#top" aria-label="Enciphered Finance home">
+    <svg width="26" height="26" viewBox="0 0 26 26" aria-hidden="true"><rect x="1.5" y="1.5" width="23" height="23" rx="6" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M7 11h12" stroke="currentColor" stroke-width="1.5"/><path d="M7 15.5h7" stroke="currentColor" stroke-width="1.5" opacity=".45"/></svg>
+    Enciphered Finance
+  </a>
+  <div class="links"><a href="#how">How it works</a><a href="#terminal">Terminal</a><a href="#faq" class="keep">FAQ</a><a href="#faq">Docs</a></div>
+  <a class="btn solid" href="#terminal">Launch app</a>
+</div></nav>
+
+<header class="band hero" id="top"><div class="wrap">
+  <div class="hero-top">
+    <h1>Trade perps at 500x. Keep the position to yourself.</h1>
+    <div>
+      <p class="lead">Orders are sealed in your browser before they leave it. The market sees that a trade filled, never your side, size, leverage or liquidation price.</p>
+      <div class="cta"><a class="btn solid" href="#terminal">Start trading</a><a class="btn" href="#how">How privacy works</a></div>
+    </div>
+  </div>
+
+  <div class="tickets" aria-label="The same order, as you see it and as the public sees it">
+    <article class="ticket">
+      <header><b>Your order</b><span class="tag">Decrypted locally</span></header>
+      <div id="tkMine"></div>
+      <footer><span class="dot"></span>Filled in batch 48,213 at the oracle price</footer>
+    </article>
+    <article class="ticket pub">
+      <header><b>What the market sees</b><span class="tag">On-chain</span></header>
+      <div id="tkPub"></div>
+      <footer><span class="dot"></span>A fill happened. Nothing else is published.</footer>
+    </article>
+  </div>
+
+  <div class="stats">
+    <div><b>500x</b><span>Max leverage</span></div>
+    <div><b>0</b><span>Positions published</span></div>
+    <div><b>~400 ms</b><span>Batch interval</span></div>
+    <div><b>0.02%</b><span>Taker fee</span></div>
+  </div>
+  <p class="note">Sample figures and simulated prices throughout this page.</p>
+</div></header>
+
+<section class="band paper" id="leverage"><div class="wrap lev">
+  <div class="lev-ctl">
+    <h2>High leverage means a small move decides everything.</h2>
+    <p class="lead">Drag the slider. The shaded bands are where a long or a short is liquidated, and they close in fast as leverage climbs.</p>
+    <div>
+      <div class="big" id="levOut">100x</div>
+      <label for="levR" class="lead" style="font-size:15px">Leverage</label>
+      <input class="range" id="levR" type="range" min="5" max="500" step="5" value="100">
+    </div>
+    <p class="lev-status" id="levStatus"></p>
+  </div>
+  <div class="fig"><svg id="levSvg" role="img" aria-label="Simulated price path against long and short liquidation levels"></svg></div>
+</div></section>
+
+<section class="band" id="terminal"><div class="wrap">
+  <div class="term-head">
+    <div><h2>A terminal you already know.</h2></div>
+    <p class="lead">Order book, candles, isolated margin, market and limit orders. Place a simulated order below and flip the public view to see what everyone else gets.</p>
+  </div>
+
+  <div class="term">
+    <div class="t-bar">
+      <div class="mkts" id="mkts" role="group" aria-label="Market"></div>
+      <div class="kv">Mark<b id="kMark"></b></div>
+      <div class="kv">24h change<b id="kChg"></b></div>
+      <div class="kv">24h volume<b id="kVol"></b></div>
+      <div class="kv">Funding / 1h<b id="kFund"></b></div>
+    </div>
+    <div class="t-grid">
+      <div class="chart" id="chartBox"><canvas id="cv" aria-label="Price chart, 1 minute candles"></canvas></div>
+      <div class="book"><h4>Order book</h4><div id="asks"></div><div class="spread" id="spread"></div><div id="bids"></div></div>
+      <form class="form" id="form">
+        <h4>Isolated margin</h4>
+        <div class="seg" role="group" aria-label="Side">
+          <button type="button" class="l" id="bLong" aria-pressed="true">Long</button>
+          <button type="button" class="s" id="bShort" aria-pressed="false">Short</button>
+        </div>
+        <div class="fld">
+          <label for="size"><span>Size (USD)</span><span>Balance $10,000</span></label>
+          <input id="size" type="number" inputmode="decimal" min="0" step="100" value="50000">
+          <div class="pct" id="pct"><button type="button" data-p=".25">25%</button><button type="button" data-p=".5">50%</button><button type="button" data-p=".75">75%</button><button type="button" data-p="1">Max</button></div>
+        </div>
+        <div class="fld">
+          <label for="lev"><span>Leverage</span><span class="mono" id="levV">50x</span></label>
+          <input id="lev" type="range" min="1" max="500" value="50">
+        </div>
+        <div class="est">
+          <div>Margin<b id="eMargin"></b></div>
+          <div>Est. liquidation<b id="eLiq"></b></div>
+          <div>Trading fee<b id="eFee"></b></div>
+          <div>Relayer fee<b>$0.10</b></div>
+        </div>
+        <button class="seal" type="submit" id="sealBtn">Seal and send long</button>
+        <p class="fine" id="formMsg">Fills at the oracle price in the next batch, within 0.5% slippage.</p>
+      </form>
+    </div>
+    <div class="pos">
+      <div class="pos-head"><h4>Positions</h4><label class="toggle"><input type="checkbox" id="pubView"> Show public view</label></div>
+      <div class="scroll"><table>
+        <thead><tr><th>Market</th><th>Side</th><th>Size</th><th>Lev.</th><th>Entry</th><th>Liq.</th><th>PnL</th><th></th></tr></thead>
+        <tbody id="posBody"></tbody>
+      </table></div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="how" style="padding-top:0"><div class="wrap">
+  <h2>Sealed, batched, settled.</h2>
+  <div class="steps">
+    <div class="step">
+      <svg viewBox="0 0 300 150" aria-hidden="true"><rect x="40" y="18" width="220" height="118" rx="10" fill="#16161a" stroke="#2c2c33"/><circle cx="58" cy="33" r="3.5" fill="#3a3a42"/><circle cx="70" cy="33" r="3.5" fill="#3a3a42"/><rect x="95" y="58" width="110" height="62" rx="6" fill="#ecebe6"/><path d="M95 62l55 32 55-32" fill="none" stroke="#0a0a0b" stroke-width="2"/><circle cx="150" cy="96" r="11" fill="#0a0a0b"/><path d="M146 96h8M150 92v8" stroke="#ecebe6" stroke-width="2"/></svg>
+      <h3>Seal in the browser</h3>
+      <p>Side, size and leverage are encrypted on your device with a key only your wallet can derive.</p>
+    </div>
+    <div class="step">
+      <svg viewBox="0 0 300 150" aria-hidden="true"><g fill="#ecebe6"><rect x="40" y="40" width="70" height="44" rx="5" opacity=".35"/><rect x="52" y="52" width="70" height="44" rx="5" opacity=".6"/><rect x="64" y="64" width="70" height="44" rx="5"/></g><path d="M150 86h50" stroke="#55555c" stroke-width="2" stroke-dasharray="4 5"/><path d="M196 80l8 6-8 6" fill="none" stroke="#55555c" stroke-width="2"/><rect x="214" y="44" width="50" height="84" rx="8" fill="none" stroke="#ecebe6" stroke-width="2"/><path d="M224 62h30M224 76h30M224 90h30M224 104h18" stroke="#55555c" stroke-width="2"/></svg>
+      <h3>A relayer batches them</h3>
+      <p>The relayer submits sealed orders on your behalf, so no wallet is linked to a direction or a size.</p>
+    </div>
+    <div class="step">
+      <svg viewBox="0 0 300 150" aria-hidden="true"><g stroke="#2c2c33" fill="#16161a"><rect x="30" y="50" width="60" height="60" rx="6"/><rect x="120" y="50" width="60" height="60" rx="6" stroke="#ecebe6"/><rect x="210" y="50" width="60" height="60" rx="6"/></g><path d="M90 80h30M180 80h30" stroke="#3a3a42" stroke-width="2"/><path d="M134 92l10-12 9 7 14-17" fill="none" stroke="#35c27f" stroke-width="2.5"/><circle cx="150" cy="28" r="8" fill="none" stroke="#ecebe6" stroke-width="2"/><path d="M150 36v14" stroke="#ecebe6" stroke-width="2"/></svg>
+      <h3>Settled at the oracle price</h3>
+      <p>Matching and margin checks run on-chain against a public price feed. Balances stay encrypted.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="wrap">
+  <h2>Who it is built for</h2>
+  <div class="aud">
+    <div><h3>Directional traders</h3><p>Go long or short with up to 500x. Your liquidation price is never public, so nobody can hunt it.</p></div>
+    <div><h3>Trading desks</h3><p>Build and unwind size quietly. The book sees fills, not your inventory or your next order.</p></div>
+    <div><h3>Crypto and FX traders</h3><p>One collateral balance covers BTC, ETH and euro pairs. No bridging, no second account.</p></div>
+    <div><h3>Traders new to on-chain</h3><p>The privacy you expect from a broker, with self-custody and on-chain settlement.</p></div>
+  </div>
+</div></section>
+
+<section class="band" id="faq" style="border-top:1px solid var(--line)"><div class="wrap split">
+  <div class="about">
+    <h2 style="margin-bottom:24px">Your size is your business.</h2>
+    <p>On most on-chain perp venues every wallet's position and liquidation price is public. A leveraged position becomes a target.</p>
+    <p>Enciphered Finance keeps that off the book. Settlement is still on-chain and verifiable; only the details that make you a target stay sealed.</p>
+  </div>
+  <div>
+    <details open><summary>What does private mean here?</summary><p>Side, size, leverage, entry and liquidation price are encrypted. Public data is limited to the market, the batch, and the fact that it settled.</p></details>
+    <details><summary>How can leverage reach 500x?</summary><p>Isolated margin with fast batched settlement and an oracle mark price. At 500x a 0.2% move against you uses your whole margin, so liquidation happens near 0.18%.</p></details>
+    <details><summary>Who holds my funds?</summary><p>You do. Collateral sits in a smart contract that only releases it to your wallet or to settle your own losses.</p></details>
+    <details><summary>What does the relayer see?</summary><p>Only ciphertext and a fee payment. It cannot read or change an order, and you can submit directly if you prefer.</p></details>
+    <details><summary>Is this live?</summary><p>No. This page is a design prototype: prices, the order book and fills are simulated in your browser.</p></details>
+  </div>
+</div></section>
+
+<section class="band close"><div class="wrap">
+  <h2>Trade without showing your hand.</h2>
+  <div class="cta"><a class="btn solid" href="#terminal">Launch app</a><a class="btn" href="#how">Read the docs</a></div>
+</div></section>
+
+<footer class="site"><div class="wrap"><span>© 2026 Enciphered Finance. Prototype, not financial software.</span><a href="#faq">FAQ</a><a href="#how">Docs</a><a href="#terminal">Terminal</a></div></footer>
+
+<script>
+{
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = id => document.getElementById(id);
+const CH = 'abcdef0123456789#%&$@';
+const junk = n => Array.from({length:n}, () => CH[Math.random()*CH.length|0]).join('');
+const fmt = (v, d=2) => v.toLocaleString('en-US', {minimumFractionDigits:d, maximumFractionDigits:d});
+const usd = v => '$' + fmt(v);
+const gauss = () => Math.sqrt(-2*Math.log(1-Math.random())) * Math.cos(2*Math.PI*Math.random());
+
+/* hero tickets */
+const ticket = [['Market','BTC-PERP',1],['Side','Long'],['Size','$250,000.00'],['Leverage','200x'],['Entry','96,412.50'],['Liquidation','95,978.64'],['Collateral','$1,250.00']];
+$('tkMine').innerHTML = ticket.map(([k,v]) => `<div class="row"><span>${k}</span><span>${v}</span></div>`).join('');
+$('tkPub').innerHTML = ticket.map(([k,v,o]) => `<div class="row${o?' open':''}"><span>${k}</span><span data-n="${o?0:Math.max(8,v.length+2)}">${o?v:junk(v.length+2)}</span></div>`).join('');
+const pubCells = [...document.querySelectorAll('#tkPub [data-n]')].filter(e => +e.dataset.n);
+
+/* markets */
+const M = {
+  BTC:{name:'BTC-PERP', p:96420, d:1, tick:1, vol:.0009, v:'$412.6M', f:.0011},
+  ETH:{name:'ETH-PERP', p:3612.4, d:2, tick:.1, vol:.0012, v:'$188.2M', f:.0008},
+  SOL:{name:'SOL-PERP', p:212.38, d:3, tick:.01, vol:.0016, v:'$61.9M', f:-.0004}
+};
+for (const k in M) {
+  const m = M[k]; let p = m.p; m.c = [];
+  for (let i=0; i<140; i++) {
+    const o = p, steps = 6; let h = o, l = o;
+    for (let s=0; s<steps; s++) { p *= 1 + gauss()*m.vol*.6; h = Math.max(h,p); l = Math.min(l,p); }
+    m.c.push({o, h, l, c:p});
+  }
+  const k2 = m.p / p; for (const c of m.c) { c.o*=k2; c.h*=k2; c.l*=k2; c.c*=k2; }
+  m.open = m.c[0].o; m.n = 0;
+}
+let cur = 'BTC';
+$('mkts').innerHTML = Object.keys(M).map(k => `<button type="button" data-k="${k}" aria-pressed="${k===cur}">${M[k].name}</button>`).join('');
+$('mkts').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  cur = b.dataset.k;
+  for (const x of $('mkts').children) x.setAttribute('aria-pressed', x.dataset.k === cur);
+  renderAll();
+});
+
+/* chart */
+const cv = $('cv'), ctx = cv.getContext('2d');
+function drawChart() {
+  const box = $('chartBox'), W = box.clientWidth, H = box.clientHeight, r = devicePixelRatio || 1;
+  cv.width = W*r; cv.height = H*r; ctx.setTransform(r,0,0,r,0,0); ctx.clearRect(0,0,W,H);
+  const m = M[cur], padR = 72, padT = 16, padB = 22, cw = W < 520 ? 6 : 8;
+  const n = Math.min(m.c.length, Math.floor((W - padR - 8) / cw)), data = m.c.slice(-n);
+  let hi = -Infinity, lo = Infinity; for (const c of data) { hi = Math.max(hi,c.h); lo = Math.min(lo,c.l); }
+  const pad = (hi-lo)*.08; hi += pad; lo -= pad;
+  const y = v => padT + (hi - v) / (hi - lo) * (H - padT - padB);
+  ctx.font = '12px "Geist Mono", monospace'; ctx.textBaseline = 'middle';
+  for (let i=0; i<=4; i++) {
+    const v = lo + (hi-lo)*i/4, yy = y(v);
+    ctx.strokeStyle = '#1d1d22'; ctx.beginPath(); ctx.moveTo(0,yy); ctx.lineTo(W-padR,yy); ctx.stroke();
+    ctx.fillStyle = '#6f6f76'; ctx.fillText(fmt(v, m.d), W-padR+8, yy);
+  }
+  data.forEach((c,i) => {
+    const x = 6 + i*cw + cw/2, up = c.c >= c.o;
+    ctx.strokeStyle = ctx.fillStyle = up ? '#35c27f' : '#ef5b68';
+    ctx.beginPath(); ctx.moveTo(x, y(c.h)); ctx.lineTo(x, y(c.l)); ctx.stroke();
+    const top = y(Math.max(c.o,c.c)), bh = Math.max(1, Math.abs(y(c.o)-y(c.c)));
+    ctx.fillRect(x - cw*.32, top, cw*.64, bh);
+  });
+  const ym = y(m.p);
+  ctx.setLineDash([3,4]); ctx.strokeStyle = '#8d8d93'; ctx.beginPath(); ctx.moveTo(0,ym); ctx.lineTo(W-padR,ym); ctx.stroke(); ctx.setLineDash([]);
+  ctx.fillStyle = '#ecebe6'; ctx.fillRect(W-padR+2, ym-10, padR-4, 20);
+  ctx.fillStyle = '#0a0a0b'; ctx.fillText(fmt(m.p, m.d), W-padR+8, ym);
+  ctx.fillStyle = '#6f6f76'; ctx.textBaseline = 'alphabetic'; ctx.font = '13px Geist, sans-serif';
+  ctx.fillText(m.name + ' · 1m', 10, H-8);
+}
+const chartRO = new ResizeObserver(drawChart); chartRO.observe($('chartBox'));
+
+/* order book */
+function renderBook() {
+  const m = M[cur], rows = 11, mk = (p, side, i) => ({p, s:+(Math.random()**2*8/ (m.p/1000) + .02).toFixed(4)});
+  const asks = [], bids = [];
+  for (let i=1; i<=rows; i++) { asks.push(mk(m.p + m.tick*(i + (i>3?i:0)))); bids.push(mk(m.p - m.tick*(i + (i>3?i:0)))); }
+  const max = Math.max(...asks.map(a=>a.s), ...bids.map(b=>b.s));
+  const row = (o, cls) => `<div class="b-row ${cls}" style="--w:${(o.s/max*100).toFixed(1)}%"><span>${fmt(o.p, m.d)}</span><span>${o.s.toFixed(4)}</span></div>`;
+  $('asks').innerHTML = asks.slice().reverse().map(a => row(a,'ask')).join('');
+  $('bids').innerHTML = bids.map(b => row(b,'bid')).join('');
+  $('spread').innerHTML = `<span>Spread</span><span>${fmt(m.tick*2, m.d)} · ${(m.tick*2/m.p*100).toFixed(3)}%</span>`;
+}
+
+/* header stats */
+function renderHead() {
+  const m = M[cur], ch = m.p/m.open - 1;
+  $('kMark').textContent = fmt(m.p, m.d);
+  $('kChg').textContent = (ch>=0?'+':'') + (ch*100).toFixed(2) + '%';
+  $('kChg').style.color = ch >= 0 ? 'var(--long)' : 'var(--short)';
+  $('kVol').textContent = m.v;
+  $('kFund').textContent = (m.f>=0?'+':'') + (m.f).toFixed(4) + '%';
+}
+
+/* order form */
+let side = 1;
+const BAL = 10000;
+const liqOf = (entry, s, lev) => entry * (1 - s*.9/lev);
+function renderForm() {
+  const m = M[cur], size = Math.max(0, +$('size').value || 0), lev = +$('lev').value;
+  $('levV').textContent = lev + 'x';
+  const margin = size/lev;
+  $('eMargin').textContent = usd(margin);
+  $('eMargin').style.color = margin > BAL ? 'var(--short)' : '';
+  $('eLiq').textContent = size ? fmt(liqOf(m.p, side, lev), m.d) : '—';
+  $('eFee').textContent = usd(size*.0002);
+  $('sealBtn').textContent = `Seal and send ${side>0?'long':'short'}`;
+}
+const setSide = s => { side = s; $('bLong').setAttribute('aria-pressed', s>0); $('bShort').setAttribute('aria-pressed', s<0); renderForm(); };
+$('bLong').onclick = () => setSide(1);
+$('bShort').onclick = () => setSide(-1);
+$('size').oninput = renderForm;
+$('lev').oninput = renderForm;
+$('pct').onclick = e => { const b = e.target.closest('button'); if (!b) return; $('size').value = Math.floor(BAL * +b.dataset.p * +$('lev').value); renderForm(); };
+
+/* positions */
+let positions = [{id:1, k:'ETH', side:-1, size:36000, lev:25, entry:M.ETH.p*1.004}];
+positions[0].liq = liqOf(positions[0].entry, -1, 25);
+let nextId = 2;
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const m = M[cur], size = +$('size').value || 0, lev = +$('lev').value;
+  if (size <= 0) { $('formMsg').textContent = 'Enter a size above zero.'; return; }
+  if (size/lev > BAL) { $('formMsg').textContent = `Margin ${usd(size/lev)} is more than your $10,000 balance. Lower the size or raise leverage.`; return; }
+  const entry = m.p * (1 + side*.0002);
+  positions.unshift({id:nextId++, k:cur, side, size, lev, entry, liq:liqOf(entry, side, lev)});
+  $('formMsg').textContent = `Sealed ${m.name} ${side>0?'long':'short'} filled in the next batch. Only you can read it.`;
+  renderPos();
+};
+$('pubView').onchange = () => renderPos();
+$('posBody').onclick = e => {
+  const b = e.target.closest('button[data-id]'); if (!b) return;
+  positions = positions.filter(p => p.id !== +b.dataset.id); renderPos();
+};
+function renderPos() {
+  const pub = $('pubView').checked;
+  if (!positions.length) { $('posBody').innerHTML = '<tr class="empty"><td colspan="8">No open positions. Seal an order above.</td></tr>'; return; }
+  $('posBody').innerHTML = positions.map(p => {
+    const m = M[p.k], pnl = p.side * p.size * (m.p/p.entry - 1), dead = p.side>0 ? m.p <= p.liq : m.p >= p.liq;
+    const h = n => `<span class="ph">${junk(n)}</span>`;
+    if (pub) return `<tr><td>${m.name}</td><td>${h(5)}</td><td>${h(9)}</td><td>${h(4)}</td><td>${h(8)}</td><td>${h(8)}</td><td>${h(7)}</td><td></td></tr>`;
+    return `<tr><td>${m.name}</td><td class="${p.side>0?'up':'dn'}">${p.side>0?'Long':'Short'}</td><td>${usd(p.size)}</td><td>${p.lev}x</td><td>${fmt(p.entry,m.d)}</td><td>${fmt(p.liq,m.d)}</td><td class="${dead?'dn':pnl>=0?'up':'dn'}">${dead?'Liquidated':(pnl>=0?'+':'−')+usd(Math.abs(pnl))}</td><td class="x"><button type="button" data-id="${p.id}">Close</button></td></tr>`;
+  }).join('');
+}
+
+function renderAll() { renderHead(); drawChart(); renderBook(); renderForm(); renderPos(); }
+renderAll();
+
+/* live tick */
+setInterval(() => {
+  for (const k in M) {
+    const m = M[k], last = m.c[m.c.length-1];
+    m.p *= 1 + gauss()*m.vol*.5;
+    last.c = m.p; last.h = Math.max(last.h, m.p); last.l = Math.min(last.l, m.p);
+    if (++m.n % 12 === 0) { m.c.push({o:m.p, h:m.p, l:m.p, c:m.p}); if (m.c.length > 200) m.c.shift(); }
+  }
+  renderAll();
+}, 1000);
+
+/* scrambling ciphertext */
+if (!reduce) setInterval(() => {
+  for (const el of pubCells) el.textContent = junk(+el.dataset.n);
+  if ($('pubView').checked) for (const el of document.querySelectorAll('.ph')) el.textContent = junk(el.textContent.length);
+}, 90);
+
+/* leverage explainer */
+const svg = $('levSvg');
+let path = [], idx = 0;
+function newPath() {
+  path = [0]; let v = 0;
+  for (let i=1; i<180; i++) { v += gauss()*.00055; path.push(v); }
+  idx = reduce ? path.length : 1;
+}
+newPath();
+function drawLev() {
+  const W = svg.clientWidth, H = svg.clientHeight, lev = +$('levR').value, dist = .9/lev;
+  const range = Math.max(.012, dist*1.35, ...path.map(Math.abs)) ;
+  const L = 16, R = W < 520 ? 16 : 120, T = 20, B = 20;
+  const x = i => L + i/(path.length-1)*(W-L-R), y = v => T + (range - v)/(2*range)*(H-T-B);
+  const shown = path.slice(0, idx);
+  let longDead = -1, shortDead = -1;
+  shown.forEach((v,i) => { if (longDead<0 && v <= -dist) longDead = i; if (shortDead<0 && v >= dist) shortDead = i; });
+  const yL = y(-dist), yS = y(dist), head = shown[shown.length-1];
+  const pct = v => (v>0?'+':'−') + Math.abs(v*100).toFixed(2) + '%';
+  let s = `<rect x="0" y="${T}" width="${W}" height="${Math.max(0,yS-T)}" fill="#ef5b68" opacity=".1"/>
+    <rect x="0" y="${yL}" width="${W}" height="${Math.max(0,H-B-yL)}" fill="#ef5b68" opacity=".1"/>
+    <line x1="${L}" x2="${W-R}" y1="${yS}" y2="${yS}" stroke="#c8323f" stroke-dasharray="4 4"/>
+    <line x1="${L}" x2="${W-R}" y1="${yL}" y2="${yL}" stroke="#c8323f" stroke-dasharray="4 4"/>
+    <line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="#121214" stroke-width="1.5"/>
+    <polyline fill="none" stroke="#121214" stroke-width="2" stroke-linejoin="round" points="${shown.map((v,i)=>x(i).toFixed(1)+','+y(v).toFixed(1)).join(' ')}"/>
+    <circle cx="${x(shown.length-1)}" cy="${y(head)}" r="5" fill="#121214"/>`;
+  if (W >= 520) s += `<text x="${W-R+10}" y="${yS+4}" fill="#c8323f">Short liq. ${pct(dist)}</text>
+    <text x="${W-R+10}" y="${y(0)+4}" fill="#121214">Entry</text>
+    <text x="${W-R+10}" y="${yL+4}" fill="#c8323f">Long liq. ${pct(-dist)}</text>`;
+  else s += `<text x="${L+4}" y="${Math.max(T+14,yS-6)}" fill="#c8323f">Short liq. ${pct(dist)}</text><text x="${L+4}" y="${Math.min(H-B-4,yL+16)}" fill="#c8323f">Long liq. ${pct(-dist)}</text>`;
+  for (const [i,c] of [[longDead,'#c8323f'],[shortDead,'#c8323f']]) if (i>=0) s += `<circle cx="${x(i)}" cy="${y(path[i])}" r="7" fill="none" stroke="${c}" stroke-width="2"/>`;
+  svg.innerHTML = s;
+  $('levOut').textContent = lev + 'x';
+  const who = longDead>=0 && shortDead>=0 ? '<b>Both sides were liquidated</b> on this path.' : longDead>=0 ? `<b>The long was liquidated</b> after ${longDead} ticks.` : shortDead>=0 ? `<b>The short was liquidated</b> after ${shortDead} ticks.` : 'Both sides are still open.';
+  $('levStatus').innerHTML = `At ${lev}x, a ${(100/lev).toFixed(2)}% move against you is your whole margin; liquidation triggers at ${(90/lev).toFixed(2)}%. ${who}`;
+}
+const levRO = new ResizeObserver(drawLev); levRO.observe(svg);
+$('levR').oninput = drawLev;
+if (!reduce) setInterval(() => { idx++; if (idx > path.length + 25) newPath(); drawLev(); }, 70);
+}
+</script>
+</body>
+</html>

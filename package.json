@@ -1,0 +1,15 @@
+{
+  "name": "encipheredfinance",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Enciphered Finance landing page and simulated private perps terminal",
+  "scripts": {
+    "start": "serve . -l tcp://0.0.0.0:${PORT:-3000}"
+  },
+  "dependencies": {
+    "serve": "14.2.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
