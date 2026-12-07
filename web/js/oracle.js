@@ -29,13 +29,19 @@ const median = (xs) => {
 /**
  * @param sdk     { requestDataPackages, convertDataPackagesResponse }
  * @param config  { urls?: string[], signers: string[], uniqueSignersCount?: number }
+ *                A URL may contain {feeds}, replaced by the requested symbols (e.g. BTC,ETH):
+ *                our price proxy (api/redstone.js) uses it to ask the gateway for just those feeds.
  */
 export function makeOracle(sdk, { urls, signers, uniqueSignersCount = 3, dataServiceId = 'redstone-primary-prod' }) {
   const base = { dataServiceId, uniqueSignersCount, authorizedSigners: signers };
-  if (urls && urls.length) base.urls = urls;
+  const list = urls && urls.length ? urls : null;
 
   async function request(symbols, historicalTimestamp) {
     const params = { ...base, dataPackagesIds: symbols };
+    if (list) {
+      const feeds = [...symbols].sort().join(',');
+      params.urls = list.map((u) => u.replace('{feeds}', feeds));
+    }
     if (historicalTimestamp) params.historicalTimestamp = historicalTimestamp;
     return sdk.requestDataPackages(params);
   }

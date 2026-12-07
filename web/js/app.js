@@ -35,7 +35,7 @@ if (perpsParam && /^\d+$/.test(qs.get('from') || '')) net.deployBlock = BigInt(q
 const LOCAL_ORACLE = net.oracle.signers === 'local';
 // The RedStone SDK is ~1 MB, so load it after the page is up.
 const oracleReady = import('../vendor/redstone.js?v=1').then((sdk) =>
-  makeOracle(sdk, { urls: net.oracle.urls, signers: LOCAL_ORACLE ? LOCAL_SIGNERS : REDSTONE_PROD_SIGNERS }));
+  makeOracle(sdk, { urls: net.oracle.urls.map((u) => (u.startsWith('/') ? location.origin + u : u)), signers: LOCAL_ORACLE ? LOCAL_SIGNERS : REDSTONE_PROD_SIGNERS }));
 const toPx = (n) => BigInt(Math.round(n * 1e8)); // RedStone values -> 8-decimal bigint
 
 // ---------------------------------------------------------------- state
@@ -72,6 +72,8 @@ function errText(e) {
   }
   if (e instanceof BaseError) return e.shortMessage || e.message;
   const msg = e?.message || String(e);
+  const proxyErr = msg.match(/"error":"([^"]{1,120})"/)?.[1]; // from api/redstone.js
+  if (proxyErr) return `Prices are unavailable right now (${proxyErr}).`;
   if (msg.includes('redstone-primary-prod')) return "RedStone's price servers did not answer. Check your connection and try again.";
   return msg;
 }

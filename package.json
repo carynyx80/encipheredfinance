@@ -10,6 +10,7 @@
     "test:contracts": "cd contracts && forge test",
     "oracle:local": "node scripts/local-oracle.mjs",
     "test:e2e": "node scripts/test-redstone-local.mjs",
+    "test:proxy": "node scripts/test-proxy-local.mjs",
     "build:deploy": "cd contracts && forge build && cd .. && node scripts/build-deploy-artifacts.mjs"
   },
   "engines": {

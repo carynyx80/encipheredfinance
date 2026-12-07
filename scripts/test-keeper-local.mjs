@@ -28,6 +28,7 @@ const runKeeper = () => execFileSync('node', ['keeper/keeper.mjs', '--once'], {
 }).trim().split('\n').forEach((l) => console.log('   keeper> ' + l));
 
 const usdc = await pub.readContract({ address: PERPS, abi: perpsAbi, functionName: 'usdc' });
+const balBefore = await pub.readContract({ address: usdc, abi: erc20, functionName: 'balanceOf', args: [keeper.address] });
 await wr(usdc, erc20, 'mint', [trader.address, 10_000n * 10n ** 6n]);
 await wr(usdc, erc20, 'approve', [PERPS, 2n ** 255n]);
 const margin = 100n * 10n ** 6n, size = 5_000n * 10n ** 6n, salt = core.randomSalt();
@@ -52,6 +53,6 @@ if (p.status === S.Closing) runKeeper(); // the fill and the challenge can also 
 p = await pos(id);
 check(p.status === S.Liquidated, 'keeper found the signed dip in history and liquidated the position');
 const bal = await pub.readContract({ address: usdc, abi: erc20, functionName: 'balanceOf', args: [keeper.address] });
-check(bal === margin * 500n / 10_000n, `keeper earned ${Number(bal) / 1e6} USDC`);
+check(bal - balBefore === margin * 500n / 10_000n, `keeper earned ${Number(bal - balBefore) / 1e6} USDC`);
 console.log(failures ? `\n${failures} FAILED` : '\nall checks passed');
 process.exit(failures ? 1 : 0);

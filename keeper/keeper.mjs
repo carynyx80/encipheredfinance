@@ -11,7 +11,8 @@
 //   START_BLOCK          deploy block
 //   POLL_SECONDS         position checks (default 30)
 //   ORACLE_SIGNERS       'prod' (default) or 'local' (Anvil + scripts/local-oracle.mjs)
-//   ORACLE_URLS          comma-separated RedStone gateways (default: the SDK's own list)
+//   ORACLE_URLS          comma-separated price sources; {feeds} is replaced by the symbols asked for.
+//                        Default: our price proxy, which holds the RedStone API key.
 //   SCAN_STEP_SECONDS    spacing of historical prices fetched where the keeper has no recorded prices (default 60)
 import { createPublicClient, createWalletClient, http, parseAbi, getAddress, encodeFunctionData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
@@ -28,7 +29,8 @@ const CHUNK = BigInt(process.env.LOG_CHUNK || 10000);
 const SCAN_STEP = Number(process.env.SCAN_STEP_SECONDS || 60) * 1000;
 const MAX_SCAN = Number(process.env.MAX_SCAN_REQUESTS || 3000);
 const LOCAL = process.env.ORACLE_SIGNERS === 'local';
-const URLS = (process.env.ORACLE_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
+const DEFAULT_URLS = 'https://www.encipheredfinance.xyz/api/redstone/f/{feeds}';
+const URLS = (process.env.ORACLE_URLS || (LOCAL ? '' : DEFAULT_URLS)).split(',').map((s) => s.trim()).filter(Boolean);
 const DRY = !KEY && !UNLOCKED;
 if (!RPC || !PERPS) { console.error('Set RPC_URL and PERPS_ADDRESS'); process.exit(1); }
 

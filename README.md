@@ -17,6 +17,21 @@ Because a signed package stays usable after it is signed, a trader who could cho
 
 An open nobody fills within 30 minutes can be cancelled; the trader gets the margin back less 5%, so withholding a fill on purpose never pays.
 
+### Price proxy and the RedStone API key
+
+RedStone's gateway (`https://oracle-gateway.a.redstone.finance`) only answers requests carrying an API key in an `x-api-key` header. The key must not be shipped to browsers, so the app asks `api/redstone.js`, a Vercel function on our own domain, which adds the key and forwards the request:
+
+```
+/api/redstone/f/BTC,ETH/v2/data-packages/latest/redstone-primary-prod
+  -> <gateway>/v2/data-packages/latest-by-data-feeds/redstone-primary-prod?dataFeedIds=BTC,ETH
+```
+
+- **Set `REDSTONE_API_KEY`** in the Vercel project (Settings, Environment Variables, Production), then redeploy. Optional: `REDSTONE_GATEWAY_URL`, `REDSTONE_FEEDS` (default `BTC,ETH,SOL`; add a symbol here when you add a market).
+- The proxy only serves the listed feeds and `redstone-primary-prod`, and only history from the last 15 days at 10-second steps. Latest prices are cached at Vercel's edge for 5 s and history for good, so visitors share requests and the key's quota is not multiplied per visitor.
+- The proxy cannot change prices: the contract checks RedStone's signatures, whatever the proxy returns.
+- The keeper uses the same proxy by default, so the key lives in one place.
+- Test locally: `npm run oracle:local`, then `node scripts/test-proxy-local.mjs`.
+
 ## How it works
 
 | Step | On-chain | Hidden |
@@ -117,11 +132,11 @@ Create a second service from this repo with:
 
 - Build: `npm ci --prefix keeper`
 - Start: `node keeper/keeper.mjs`
-- Variables: `RPC_URL` (`https://rpc.elysium.kinetiq.xyz` or a provider endpoint), `PERPS_ADDRESS`, `START_BLOCK` (deploy block), `KEEPER_PRIVATE_KEY` (a dedicated wallet holding only a little HYPE for gas; set it in the Railway dashboard yourself). Optional: `ORACLE_URLS`, `SCAN_STEP_SECONDS`, `POLL_SECONDS`.
+- Variables: `RPC_URL` (`https://rpc.elysium.kinetiq.xyz` or a provider endpoint), `PERPS_ADDRESS`, `START_BLOCK` (deploy block), `KEEPER_PRIVATE_KEY` (a dedicated wallet holding only a little HYPE for gas; set it in the Railway dashboard yourself). Optional: `ORACLE_URLS` (default `https://www.encipheredfinance.xyz/api/redstone/f/{feeds}`, the price proxy), `SCAN_STEP_SECONDS`, `POLL_SECONDS`.
 
 Without `KEEPER_PRIVATE_KEY` it runs in dry-run mode and only logs what it would do. Keep it running continuously: it records every signed price it sees, which is how it proves short dips.
 
 ## Hosting
 
-- Vercel serves `web/` as static files (`vercel.json`).
+- Vercel serves `web/` as static files and runs the price proxy in `api/` (`vercel.json`). It needs `REDSTONE_API_KEY`.
 - Railway runs `npm start`, a dependency-free static server for `web/`.

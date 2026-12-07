@@ -2,7 +2,11 @@
 //
 // oracle.signers: 'prod' = RedStone's production signers (same on every chain);
 //                 'local' = Anvil test keys, served by scripts/local-oracle.mjs.
-// oracle.urls:    RedStone gateways to ask; leave empty for the SDK's defaults.
+// oracle.urls:    where to fetch signed prices. PRICE_PROXY is our Vercel function
+//                 (api/redstone.js), which adds the RedStone API key on the server.
+// Relative, so it works on www.encipheredfinance.xyz, the apex and Vercel preview URLs alike.
+export const PRICE_PROXY = '/api/redstone/f/{feeds}';
+
 export const NETWORKS = {
   99901: {
     name: 'Elysium',
@@ -15,7 +19,7 @@ export const NETWORKS = {
     logChunk: 10000n,
     mock: false,
     nativeSymbol: 'HYPE',
-    oracle: { signers: 'prod', urls: [] },
+    oracle: { signers: 'prod', urls: [PRICE_PROXY] },
   },
   99801: {
     name: 'Elysium Testnet',
@@ -27,7 +31,7 @@ export const NETWORKS = {
     logChunk: 10000n,
     mock: true, // faucet USDC; prices are real RedStone prices
     nativeSymbol: 'HYPE',
-    oracle: { signers: 'prod', urls: [] },
+    oracle: { signers: 'prod', urls: [PRICE_PROXY] },
   },
   42161: {
     name: 'Arbitrum One',
@@ -40,7 +44,7 @@ export const NETWORKS = {
     multicall3: '0xcA11bde05977b3631167028862bE2a173976CA11',
     logChunk: 200000n,
     mock: false,
-    oracle: { signers: 'prod', urls: [] },
+    oracle: { signers: 'prod', urls: [PRICE_PROXY] },
   },
   31337: {
     name: 'Local Anvil',
