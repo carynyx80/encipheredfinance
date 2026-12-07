@@ -2,17 +2,22 @@
   "name": "encipheredfinance",
   "version": "2.0.0",
   "private": true,
-  "description": "Enciphered Finance: sealed-position perpetuals on Arbitrum",
+  "description": "Enciphered Finance: sealed-position perpetuals on Elysium, priced by RedStone",
   "type": "module",
   "scripts": {
     "start": "node scripts/server.mjs",
-    "build:vendor": "esbuild scripts/viem-entry.js --bundle --format=esm --minify --outfile=web/vendor/viem.js",
-    "test:contracts": "cd contracts && forge test"
+    "build:vendor": "esbuild scripts/viem-entry.js --bundle --format=esm --minify --outfile=web/vendor/viem.js && esbuild scripts/redstone-entry.js --bundle --format=esm --minify --platform=browser --define:process.env.NODE_ENV='\"production\"' --define:global=globalThis --outfile=web/vendor/redstone.js",
+    "test:contracts": "cd contracts && forge test",
+    "oracle:local": "node scripts/local-oracle.mjs",
+    "test:e2e": "node scripts/test-redstone-local.mjs"
   },
   "engines": {
     "node": ">=18"
   },
   "devDependencies": {
+    "@redstone-finance/evm-connector": "0.9.0",
+    "@redstone-finance/protocol": "0.9.0",
+    "@redstone-finance/sdk": "0.9.0",
     "esbuild": "0.24.0",
     "viem": "2.21.55"
   }

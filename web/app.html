@@ -128,7 +128,7 @@ td.note{text-align:center;color:var(--mute);font-family:var(--sans);padding:22px
       <div class="kv">Free liquidity<b id="kFree">—</b></div>
     </div>
     <div class="grid">
-      <div class="chart" id="chartBox"><canvas id="cv" aria-label="Chainlink price history"></canvas><div class="empty" id="chartEmpty">Loading Chainlink price history…</div></div>
+      <div class="chart" id="chartBox"><canvas id="cv" aria-label="RedStone price history"></canvas><div class="empty" id="chartEmpty">Loading RedStone signed prices…</div></div>
 
       <div class="side">
         <h4>Liquidity pool</h4>
@@ -170,11 +170,11 @@ td.note{text-align:center;color:var(--mute);font-family:var(--sans);padding:22px
             <div>Max payout<b id="eCap">—</b></div>
           </div>
           <button class="go" type="submit" id="goTrade">Connect wallet</button>
-          <p class="msg" id="tMsg">Side and size are sealed in your browser. The chain sees the market and your margin.</p>
+          <p class="msg" id="tMsg">Side and size are sealed in your browser. The chain sees the market and your margin. Orders fill at the next signed price, about 10 seconds after they land.</p>
           <div class="dev" id="dev" hidden>
             <button type="button" id="faucet">Mint 10,000 test USDC</button>
-            <button type="button" data-mv="-0.02">Oracle −2%</button>
-            <button type="button" data-mv="0.01">Oracle +1%</button>
+            <button type="button" data-mv="-2" class="localOnly">Test price −2%</button>
+            <button type="button" data-mv="1" class="localOnly">Test price +1%</button>
           </div>
         </form>
 
@@ -208,7 +208,7 @@ td.note{text-align:center;color:var(--mute);font-family:var(--sans);padding:22px
     </div>
   </div>
 
-  <p class="foot">Prices come from Chainlink and settle at the oracle price. Closing reveals the position and starts a challenge window: if the oracle crossed your liquidation price while the position was open, anyone can prove it and the margin goes to the pool. Positions must be closed within 14 days or the margin is forfeited.</p>
+  <p class="foot">Prices are RedStone signed prices, checked on-chain against RedStone's signers; nobody running this site can set them. Every open and close fills at the first signed price after the order lands, so nobody can pick a price they already know. Closing reveals the position and starts a challenge window: if the oracle crossed your liquidation price while the position was open, anyone can prove it and the margin goes to the pool. Positions must be closed within 14 days or the margin is forfeited.</p>
 </main>
 
 <script type="module" src="js/app.js"></script>

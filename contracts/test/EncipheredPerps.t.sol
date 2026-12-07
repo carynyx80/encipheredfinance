@@ -3,14 +3,32 @@ pragma solidity 0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {EncipheredPerps, AggregatorV3Interface} from "../src/EncipheredPerps.sol";
+import {EncipheredPerps, ISequencerUptimeFeed} from "../src/EncipheredPerps.sol";
 import {MockUSDC} from "../src/mocks/MockUSDC.sol";
-import {MockFeed} from "../src/mocks/MockFeed.sol";
+
+/// Replaces RedStone payload verification with a settable price. Signature verification itself is
+/// covered end to end by scripts/test-redstone-local.mjs against EncipheredPerpsLocal.
+contract PerpsHarness is EncipheredPerps {
+    uint256 public mockPx;
+    uint256 public mockTsMs;
+
+    constructor(IERC20 usdc_, address owner_, address fee_)
+        EncipheredPerps(usdc_, owner_, fee_, ISequencerUptimeFeed(address(0)))
+    {}
+
+    function setMockPrice(uint256 px, uint256 tsMs) external {
+        mockPx = px;
+        mockTsMs = tsMs;
+    }
+
+    function _oraclePrice(bytes32) internal view override returns (uint256, uint256) {
+        return (mockPx, mockTsMs);
+    }
+}
 
 contract EncipheredPerpsTest is Test {
-    EncipheredPerps perps;
+    PerpsHarness perps;
     MockUSDC usdc;
-    MockFeed btc;
 
     address owner = address(0xA11CE);
     address company = 0x0B6a2a3AB3189B7643e3B81F4e67a9aF78FBDF58;
@@ -22,10 +40,9 @@ contract EncipheredPerpsTest is Test {
     function setUp() public {
         vm.warp(1_800_000_000);
         usdc = new MockUSDC();
-        btc = new MockFeed(8, 100_000e8);
-        perps = new EncipheredPerps(IERC20(address(usdc)), owner, company, AggregatorV3Interface(address(0)));
+        perps = new PerpsHarness(IERC20(address(usdc)), owner, company);
         vm.prank(owner);
-        perps.addMarket(AggregatorV3Interface(address(btc)), "BTC");
+        perps.addMarket(bytes32("BTC"), "BTC");
 
         usdc.mint(lp, 100_000e6);
         usdc.mint(alice, 10_000e6);
@@ -40,17 +57,38 @@ contract EncipheredPerpsTest is Test {
         usdc.approve(address(perps), type(uint256).max);
     }
 
-    function _open(address who, bool isLong, uint256 margin, uint256 size) internal returns (uint256 id) {
+    function _now() internal view returns (uint256) {
+        return vm.getBlockTimestamp();
+    }
+
+    /// price signed `delay` seconds after now
+    function _price(uint256 px, uint256 delay) internal {
+        perps.setMockPrice(px, (_now() + delay) * 1000);
+    }
+
+    function _request(address who, bool isLong, uint256 margin, uint256 size) internal returns (uint256 id) {
         bytes32 c = perps.commitmentOf(who, 0, isLong, size, salt);
         vm.prank(who);
         id = perps.open(0, margin, c, hex"deadbeef");
     }
 
-    function _move(int256 newPrice, uint256 dt) internal {
-        vm.warp(vm.getBlockTimestamp() + dt);
-        btc.setAnswer(newPrice);
+    function _open(address who, bool isLong, uint256 margin, uint256 size) internal returns (uint256 id) {
+        id = _request(who, isLong, margin, size);
+        _price(100_000e8, 10);
+        vm.warp(_now() + 10);
+        perps.fillOpen(id);
     }
 
+    function _close(uint256 id, bool isLong, uint256 size, uint256 exitPx, uint256 after_) internal {
+        vm.warp(_now() + after_);
+        vm.prank(alice);
+        perps.close(id, isLong, size, salt);
+        _price(exitPx, 5);
+        vm.warp(_now() + 5);
+        perps.fillClose(id);
+    }
+
+    // ------------------------------------------------------------------ open / fill
     function test_openHidesSideAndSize() public {
         uint256 id = _open(alice, true, 100e6, 2_000e6);
         EncipheredPerps.Position memory p = perps.getPosition(id);
@@ -58,20 +96,64 @@ contract EncipheredPerpsTest is Test {
         assertEq(p.size, 0);
         assertEq(p.liqPrice, 0);
         assertEq(p.margin, 100e6);
+        assertEq(p.entryPrice, 100_000e8);
         assertEq(perps.reserved(), 900e6);
         assertEq(perps.lockedMargin(), 100e6);
     }
 
+    function test_fillRejectsPriceSignedBeforeRequest() public {
+        uint256 id = _request(alice, true, 100e6, 2_000e6);
+        perps.setMockPrice(100_000e8, (_now() - 1) * 1000); // a price the trader already knew
+        vm.expectRevert(EncipheredPerps.PriceOutOfWindow.selector);
+        perps.fillOpen(id);
+    }
+
+    function test_fillRejectsPriceAfterWindow() public {
+        uint256 id = _request(alice, true, 100e6, 2_000e6);
+        _price(100_000e8, 21); // fillWindow = 20s
+        vm.warp(_now() + 21);
+        vm.expectRevert(EncipheredPerps.PriceOutOfWindow.selector);
+        perps.fillOpen(id);
+    }
+
+    function test_futurePriceRejected() public {
+        vm.expectRevert(EncipheredPerps.PriceOutOfWindow.selector);
+        perps.validateTimestamp((_now() + 61) * 1000);
+        perps.validateTimestamp((_now() + 60) * 1000);
+    }
+
+    function test_cannotCloseBeforeFill() public {
+        uint256 id = _request(alice, true, 100e6, 2_000e6);
+        vm.prank(alice);
+        vm.expectRevert(EncipheredPerps.BadStatus.selector);
+        perps.close(id, true, 2_000e6, salt);
+    }
+
+    function test_unfilledOpenCancelsWithPenalty() public {
+        uint256 id = _request(alice, true, 100e6, 2_000e6);
+        vm.expectRevert(EncipheredPerps.TooEarly.selector);
+        perps.cancelOpen(id);
+        vm.warp(_now() + 30 minutes + 1);
+        uint256 before = usdc.balanceOf(alice);
+        vm.prank(bob);
+        perps.cancelOpen(id);
+        assertEq(usdc.balanceOf(alice) - before, 95e6);
+        assertEq(perps.poolAssets(), 50_005e6);
+        assertEq(perps.reserved(), 0);
+        assertEq(perps.lockedMargin(), 0);
+        vm.expectRevert(EncipheredPerps.BadStatus.selector);
+        perps.fillOpen(id);
+    }
+
+    // ------------------------------------------------------------------ close / settle
     function test_longProfitSettlesAfterWindow() public {
         uint256 id = _open(alice, true, 100e6, 2_000e6); // 20x
-        _move(101_000e8, 1 hours); // +1% -> +20 USDC
-        vm.prank(alice);
-        perps.close(id, true, 2_000e6, salt);
+        _close(id, true, 2_000e6, 101_000e8, 1 hours - 20); // +1% -> +20 USDC, 1h after the open request
 
         vm.expectRevert(EncipheredPerps.TooEarly.selector);
         perps.settle(id);
 
-        vm.warp(vm.getBlockTimestamp() + 31 minutes);
+        vm.warp(_now() + 31 minutes);
         uint256 before = usdc.balanceOf(alice);
         uint256 companyBefore = usdc.balanceOf(company);
         perps.settle(id);
@@ -85,27 +167,39 @@ contract EncipheredPerpsTest is Test {
 
     function test_shortProfit() public {
         uint256 id = _open(alice, false, 100e6, 1_000e6);
-        _move(99_000e8, 10 minutes);
-        vm.prank(alice);
-        perps.close(id, false, 1_000e6, salt);
+        _close(id, false, 1_000e6, 99_000e8, 10 minutes);
         EncipheredPerps.Position memory p = perps.getPosition(id);
+        assertEq(uint8(p.status), uint8(EncipheredPerps.Status.Closing));
         assertEq(p.payout, 100e6 + 10e6 - 0.5e6 - 0.1e6);
+    }
+
+    function test_closeRevealsThenFillPrices() public {
+        uint256 id = _open(alice, true, 100e6, 2_000e6);
+        vm.warp(_now() + 1 hours);
+        vm.prank(alice);
+        perps.close(id, true, 2_000e6, salt);
+        EncipheredPerps.Position memory p = perps.getPosition(id);
+        assertEq(uint8(p.status), uint8(EncipheredPerps.Status.ClosePending));
+        assertEq(p.size, 2_000e6);
+        assertEq(p.liqPrice, 95_500e8);
+        // the exit price must be signed after the close request
+        perps.setMockPrice(105_000e8, (_now() - 1) * 1000);
+        vm.expectRevert(EncipheredPerps.PriceOutOfWindow.selector);
+        perps.fillClose(id);
     }
 
     function test_badRevealRejected() public {
         uint256 id = _open(alice, true, 100e6, 2_000e6);
-        _move(101_000e8, 1 hours);
-        vm.prank(alice);
+        vm.startPrank(alice);
         vm.expectRevert(EncipheredPerps.BadReveal.selector);
         perps.close(id, false, 2_000e6, salt); // lies about side
-        vm.prank(alice);
         vm.expectRevert(EncipheredPerps.BadReveal.selector);
         perps.close(id, true, 3_000e6, salt); // lies about size
+        vm.stopPrank();
     }
 
     function test_onlyTraderCanClose() public {
         uint256 id = _open(alice, true, 100e6, 2_000e6);
-        _move(101_000e8, 1 hours);
         vm.prank(bob);
         vm.expectRevert(EncipheredPerps.NotTrader.selector);
         perps.close(id, true, 2_000e6, salt);
@@ -113,26 +207,44 @@ contract EncipheredPerpsTest is Test {
 
     function test_leverageAboveMaxRejectedAtReveal() public {
         uint256 id = _open(alice, true, 10e6, 600e6); // 60x > 50x
-        _move(100_100e8, 1 hours);
         vm.prank(alice);
         vm.expectRevert(EncipheredPerps.BadReveal.selector);
         perps.close(id, true, 600e6, salt);
     }
 
+    function test_closePastLiquidationPaysNothing() public {
+        uint256 id = _open(alice, true, 100e6, 5_000e6);
+        _close(id, true, 5_000e6, 97_000e8, 1 hours);
+        EncipheredPerps.Position memory p = perps.getPosition(id);
+        assertEq(uint8(p.status), uint8(EncipheredPerps.Status.Liquidated));
+        assertEq(perps.poolAssets(), 50_100e6);
+        assertEq(perps.reserved(), 0);
+    }
+
+    function test_profitIsCapped() public {
+        uint256 id = _open(alice, true, 100e6, 5_000e6); // 50x
+        _close(id, true, 5_000e6, 150_000e8, 1 hours); // +50% -> +2500 USDC uncapped
+        EncipheredPerps.Position memory p = perps.getPosition(id);
+        assertEq(p.payout, 1_000e6); // margin * (1 + 9)
+        assertEq(p.protocolCut, 0);
+        vm.warp(_now() + 31 minutes);
+        perps.settle(id);
+        assertEq(perps.poolAssets(), 50_000e6 - 900e6);
+    }
+
+    // ------------------------------------------------------------------ challenges
     function test_challengeLiquidatesPositionThatDippedAndRecovered() public {
         uint256 id = _open(alice, true, 100e6, 5_000e6); // 50x, liq at -1.8%
-        _move(98_000e8, 1 hours); // -2%: crossed liquidation
-        uint80 dipRound = btc.latestRound();
-        _move(103_000e8, 1 hours); // recovered to +3%
-        vm.prank(alice);
-        perps.close(id, true, 5_000e6, salt);
+        uint256 dipTs = (_now() + 1 hours) * 1000; // price was 98,000 an hour in
+        _close(id, true, 5_000e6, 103_000e8, 2 hours); // recovered to +3%
         EncipheredPerps.Position memory p = perps.getPosition(id);
         assertEq(p.liqPrice, 98_200e8);
-        assertGt(p.payout, 100e6); // would have been paid without a challenge
+        assertGt(p.payout, 100e6); // would be paid without a challenge
 
         uint256 poolBefore = perps.poolAssets();
+        perps.setMockPrice(98_000e8, dipTs);
         vm.prank(bob);
-        perps.challenge(id, dipRound);
+        perps.challenge(id);
         p = perps.getPosition(id);
         assertEq(uint8(p.status), uint8(EncipheredPerps.Status.Liquidated));
         assertEq(usdc.balanceOf(bob), 10_000e6 + 5e6); // 5% reward
@@ -143,52 +255,44 @@ contract EncipheredPerpsTest is Test {
         perps.settle(id);
     }
 
-    function test_challengeWithRoundBeforeOpenFails() public {
-        _move(97_000e8, 1 minutes);
-        uint80 early = btc.latestRound();
-        _move(100_000e8, 1 minutes);
+    function test_challengeWithPriceBeforeEntryFails() public {
         uint256 id = _open(alice, true, 100e6, 5_000e6);
-        _move(100_500e8, 1 hours);
-        vm.prank(alice);
-        perps.close(id, true, 5_000e6, salt);
+        uint256 entryTs = perps.getPosition(id).entryPriceTime;
+        _close(id, true, 5_000e6, 100_500e8, 1 hours);
+        perps.setMockPrice(97_000e8, entryTs - 1000);
+        vm.expectRevert(EncipheredPerps.PriceOutOfWindow.selector);
+        perps.challenge(id);
+    }
+
+    function test_challengeWithPriceAfterExitFails() public {
+        uint256 id = _open(alice, true, 100e6, 5_000e6);
+        _close(id, true, 5_000e6, 100_500e8, 1 hours);
+        uint256 exitTs = perps.getPosition(id).exitPriceTime;
+        perps.setMockPrice(97_000e8, exitTs + 1000);
+        vm.expectRevert(EncipheredPerps.PriceOutOfWindow.selector);
+        perps.challenge(id);
+    }
+
+    function test_challengeWithNonCrossingPriceFails() public {
+        uint256 id = _open(alice, true, 100e6, 5_000e6);
+        uint256 ts = (_now() + 30 minutes) * 1000;
+        _close(id, true, 5_000e6, 100_500e8, 1 hours);
+        perps.setMockPrice(99_000e8, ts); // -1%, above liq
         vm.expectRevert(EncipheredPerps.NotLiquidating.selector);
-        perps.challenge(id, early);
+        perps.challenge(id);
     }
 
-    function test_challengeWithNonCrossingRoundFails() public {
+    function test_challengeAfterWindowFails() public {
         uint256 id = _open(alice, true, 100e6, 5_000e6);
-        _move(99_000e8, 1 hours); // -1%, above liq
-        uint80 r = btc.latestRound();
-        _move(100_500e8, 1 hours);
-        vm.prank(alice);
-        perps.close(id, true, 5_000e6, salt);
-        vm.expectRevert(EncipheredPerps.NotLiquidating.selector);
-        perps.challenge(id, r);
+        uint256 ts = (_now() + 30 minutes) * 1000;
+        _close(id, true, 5_000e6, 100_500e8, 1 hours);
+        vm.warp(_now() + 31 minutes);
+        perps.setMockPrice(97_000e8, ts);
+        vm.expectRevert(EncipheredPerps.TooLate.selector);
+        perps.challenge(id);
     }
 
-    function test_closePastLiquidationPaysNothing() public {
-        uint256 id = _open(alice, true, 100e6, 5_000e6);
-        _move(97_000e8, 1 hours);
-        vm.prank(alice);
-        perps.close(id, true, 5_000e6, salt);
-        EncipheredPerps.Position memory p = perps.getPosition(id);
-        assertEq(uint8(p.status), uint8(EncipheredPerps.Status.Liquidated));
-        assertEq(perps.poolAssets(), 50_100e6);
-    }
-
-    function test_profitIsCapped() public {
-        uint256 id = _open(alice, true, 100e6, 5_000e6); // 50x
-        _move(150_000e8, 1 hours); // +50% -> +2500 USDC uncapped
-        vm.prank(alice);
-        perps.close(id, true, 5_000e6, salt);
-        EncipheredPerps.Position memory p = perps.getPosition(id);
-        assertEq(p.payout, 1_000e6); // margin * (1 + 9)
-        assertEq(p.protocolCut, 0);
-        vm.warp(vm.getBlockTimestamp() + 31 minutes);
-        perps.settle(id);
-        assertEq(perps.poolAssets(), 50_000e6 - 900e6);
-    }
-
+    // ------------------------------------------------------------------ limits / expiry
     function test_openRequiresFreeLiquidity() public {
         vm.prank(owner);
         perps.setCaps(10_000e6, 1_000_000e6);
@@ -206,8 +310,7 @@ contract EncipheredPerpsTest is Test {
 
     function test_expireForfeitsMargin() public {
         uint256 id = _open(alice, true, 100e6, 2_000e6);
-        vm.warp(vm.getBlockTimestamp() + 14 days + 1);
-        btc.setAnswer(100_000e8);
+        vm.warp(_now() + 14 days + 1);
         vm.prank(alice);
         vm.expectRevert(EncipheredPerps.TooLate.selector);
         perps.close(id, true, 2_000e6, salt);
@@ -217,11 +320,24 @@ contract EncipheredPerpsTest is Test {
         assertEq(perps.poolAssets(), 50_000e6 + 99e6);
     }
 
-    function test_stalePriceBlocksOpen() public {
-        vm.warp(vm.getBlockTimestamp() + 4 hours);
+    function test_unfilledCloseExpires() public {
+        uint256 id = _open(alice, true, 100e6, 2_000e6);
         vm.prank(alice);
+        perps.close(id, true, 2_000e6, salt);
+        vm.expectRevert(EncipheredPerps.TooEarly.selector);
+        perps.expire(id);
+        vm.warp(_now() + 14 days + 1);
+        perps.expire(id);
+        assertEq(uint8(perps.getPosition(id).status), uint8(EncipheredPerps.Status.Expired));
+    }
+
+    function test_priceViewRejectsStale() public {
+        perps.setMockPrice(100_000e8, (_now() - 61) * 1000);
         vm.expectRevert(EncipheredPerps.StalePrice.selector);
-        perps.open(0, 100e6, bytes32(0), "");
+        perps.price(0);
+        perps.setMockPrice(100_000e8, (_now() - 60) * 1000);
+        (uint256 px,) = perps.price(0);
+        assertEq(px, 100_000e8);
     }
 
     function test_lpWithdrawCooldownAndReservation() public {
@@ -232,7 +348,7 @@ contract EncipheredPerpsTest is Test {
         vm.prank(lp);
         vm.expectRevert(EncipheredPerps.TooEarly.selector);
         perps.withdraw();
-        vm.warp(vm.getBlockTimestamp() + 1 days);
+        vm.warp(_now() + 1 days);
         vm.prank(lp);
         vm.expectRevert(EncipheredPerps.PoolCapacity.selector);
         perps.withdraw(); // cannot pull reserved liquidity
@@ -242,7 +358,7 @@ contract EncipheredPerpsTest is Test {
         uint256 shares = perps.sharesOf(lp);
         vm.startPrank(lp);
         perps.requestWithdraw(shares);
-        vm.warp(vm.getBlockTimestamp() + 1 days);
+        vm.warp(_now() + 1 days);
         uint256 got = perps.withdraw();
         vm.stopPrank();
         assertApproxEqAbs(got, 50_000e6, 1);
@@ -252,10 +368,8 @@ contract EncipheredPerpsTest is Test {
         uint256 id = _open(alice, true, 100e6, 2_000e6);
         vm.prank(owner);
         perps.setOpensPaused(true);
-        _move(100_500e8, 1 hours);
-        vm.prank(alice);
-        perps.close(id, true, 2_000e6, salt);
-        vm.warp(vm.getBlockTimestamp() + 31 minutes);
+        _close(id, true, 2_000e6, 100_500e8, 1 hours);
+        vm.warp(_now() + 31 minutes);
         perps.settle(id);
         vm.prank(alice);
         vm.expectRevert(EncipheredPerps.Paused.selector);
@@ -265,29 +379,33 @@ contract EncipheredPerpsTest is Test {
     function test_paramLimits() public {
         vm.startPrank(owner);
         vm.expectRevert(EncipheredPerps.BadParam.selector);
-        perps.setParams(101, 5, 1, 3000, 30 minutes, 3 hours, 1 days);
+        perps.setParams(101, 5, 1, 3000, 30 minutes, 20, 1 days);
         vm.expectRevert(EncipheredPerps.BadParam.selector);
-        perps.setParams(50, 51, 1, 3000, 30 minutes, 3 hours, 1 days);
+        perps.setParams(50, 51, 1, 3000, 30 minutes, 20, 1 days);
         vm.expectRevert(EncipheredPerps.BadParam.selector);
-        perps.setParams(50, 5, 1, 3000, 1 minutes, 3 hours, 1 days);
+        perps.setParams(50, 5, 1, 3000, 1 minutes, 20, 1 days);
+        vm.expectRevert(EncipheredPerps.BadParam.selector);
+        perps.setParams(50, 5, 1, 3000, 30 minutes, 5, 1 days); // fill window too short
+        vm.expectRevert(EncipheredPerps.BadParam.selector);
+        perps.setParams(50, 5, 1, 3000, 30 minutes, 3 minutes, 1 days); // too long
+        vm.expectRevert(EncipheredPerps.BadParam.selector);
+        perps.addMarket(bytes32(0), "X");
         vm.stopPrank();
         vm.prank(alice);
         vm.expectRevert(EncipheredPerps.NotOwner.selector);
         perps.setOpensPaused(true);
     }
 
-    /// Pool solvency: after any sequence of settlements the contract always holds enough USDC.
+    /// Pool solvency: after any open/close/settle sequence the contract always holds enough USDC.
     function testFuzz_solvency(uint64 marginRaw, uint64 levRaw, int64 moveBps, bool isLong) public {
         uint256 margin = bound(marginRaw, 1e6, 1_000e6);
         uint256 lev = bound(levRaw, 1, 50);
         int256 mv = int256(bound(moveBps, -5_000, 5_000));
         uint256 size = margin * lev;
         uint256 id = _open(alice, isLong, margin, size);
-        int256 newPrice = 100_000e8 + 100_000e8 * mv / 10_000;
-        _move(newPrice, 2 hours);
-        vm.prank(alice);
-        perps.close(id, isLong, size, salt);
-        vm.warp(vm.getBlockTimestamp() + 31 minutes);
+        uint256 newPrice = uint256(int256(100_000e8) + int256(100_000e8) * mv / 10_000);
+        _close(id, isLong, size, newPrice, 2 hours);
+        vm.warp(_now() + 31 minutes);
         EncipheredPerps.Position memory p = perps.getPosition(id);
         if (p.status == EncipheredPerps.Status.Closing) perps.settle(id);
         assertGe(usdc.balanceOf(address(perps)), perps.poolAssets() + perps.lockedMargin());

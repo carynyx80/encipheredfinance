@@ -7,3 +7,4 @@ contracts/broadcast/*/31337/
 .env
 contracts/lib/
 .claude/
+contracts/broadcast/**/dry-run

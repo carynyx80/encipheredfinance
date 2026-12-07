@@ -1,58 +1,115 @@
 // Enciphered Finance keeper.
-// - challenges revealed positions whose liquidation price the oracle crossed while they were open (earns 5% of margin)
+// - fills open and close requests the trader's app did not fill (first signed price after the request)
+// - challenges closed positions whose liquidation price was crossed while they were open (earns 5% of margin),
+//   using signed historical RedStone prices
 // - settles positions after the challenge window (pays the trader; no reward)
-// - expires positions older than maxDuration (earns 1% of margin)
+// - cancels opens nobody could fill, and expires positions older than maxDuration (earns 1% of margin)
 //
-// Env: RPC_URL, PERPS_ADDRESS, KEEPER_PRIVATE_KEY (a dedicated hot wallet holding only gas), START_BLOCK, POLL_SECONDS
-import { createPublicClient, createWalletClient, http, parseAbi, getAddress } from 'viem';
+// Env:
+//   RPC_URL, PERPS_ADDRESS
+//   KEEPER_PRIVATE_KEY   dedicated hot wallet holding only gas (HYPE on Elysium). Omit for a dry run.
+//   START_BLOCK          deploy block
+//   POLL_SECONDS         position checks (default 30)
+//   ORACLE_SIGNERS       'prod' (default) or 'local' (Anvil + scripts/local-oracle.mjs)
+//   ORACLE_URLS          comma-separated RedStone gateways (default: the SDK's own list)
+//   SCAN_STEP_SECONDS    spacing of historical prices fetched where the keeper has no recorded prices (default 60)
+import { createPublicClient, createWalletClient, http, parseAbi, getAddress, encodeFunctionData } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { PERPS_ABI, FEED_ABI } from '../web/js/core.js';
+import sdk from '@redstone-finance/sdk';
+import { PERPS_ABI, S } from '../web/js/core.js';
+import { makeOracle, REDSTONE_PROD_SIGNERS, LOCAL_SIGNERS, PACKAGE_INTERVAL_MS, fillTimestamp } from '../web/js/oracle.js';
 
 const RPC = process.env.RPC_URL;
 const PERPS = process.env.PERPS_ADDRESS && getAddress(process.env.PERPS_ADDRESS);
 const KEY = process.env.KEEPER_PRIVATE_KEY;
 const UNLOCKED = process.env.KEEPER_UNLOCKED_ADDRESS; // local Anvil only
 const POLL = Number(process.env.POLL_SECONDS || 30) * 1000;
-const CHUNK = BigInt(process.env.LOG_CHUNK || 50000);
+const CHUNK = BigInt(process.env.LOG_CHUNK || 10000);
+const SCAN_STEP = Number(process.env.SCAN_STEP_SECONDS || 60) * 1000;
+const MAX_SCAN = Number(process.env.MAX_SCAN_REQUESTS || 3000);
+const LOCAL = process.env.ORACLE_SIGNERS === 'local';
+const URLS = (process.env.ORACLE_URLS || '').split(',').map((s) => s.trim()).filter(Boolean);
 const DRY = !KEY && !UNLOCKED;
 if (!RPC || !PERPS) { console.error('Set RPC_URL and PERPS_ADDRESS'); process.exit(1); }
 
 const perpsAbi = parseAbi(PERPS_ABI);
-const feedAbi = parseAbi(FEED_ABI);
 const pub = createPublicClient({ transport: http(RPC) });
 const chainId = await pub.getChainId();
-const chain = { id: chainId, name: 'chain', nativeCurrency: { name: 'Ether', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } };
+const chain = { id: chainId, name: 'chain', nativeCurrency: { name: 'Native', symbol: 'ETH', decimals: 18 }, rpcUrls: { default: { http: [RPC] } } };
 const account = KEY ? privateKeyToAccount(KEY.startsWith('0x') ? KEY : '0x' + KEY) : UNLOCKED ? getAddress(UNLOCKED) : null;
 const wallet = account ? createWalletClient({ account, chain, transport: http(RPC) }) : null;
-console.log(`keeper on chain ${chainId}, perps ${PERPS}, ${DRY ? 'DRY RUN (no key)' : 'signer ' + (account.address || account)}`);
+const oracle = makeOracle(sdk, { urls: URLS, signers: LOCAL ? LOCAL_SIGNERS : REDSTONE_PROD_SIGNERS });
+console.log(`keeper on chain ${chainId}, perps ${PERPS}, ${DRY ? 'DRY RUN (no key)' : 'signer ' + (account.address || account)}, ${LOCAL ? 'LOCAL' : 'RedStone'} prices`);
 
 const read = (fn, args = []) => pub.readContract({ address: PERPS, abi: perpsAbi, functionName: fn, args });
+const toPx = (n) => BigInt(Math.round(n * 1e8));
 let nextBlock = BigInt(process.env.START_BLOCK || 0);
-const watch = new Map(); // id -> true while Open or Closing
-const markets = [];
+const watch = new Set(); // ids not yet final
+const markets = []; // symbols by market id
+const verdicts = new Map(); // id -> crossing timestamp (ms) or null, for Closing positions
 
-async function tx(fn, args) {
+// ---- price recorder: every signed price the keeper sees, so dips can be proven without rescanning history
+const seen = new Map(); // symbol -> Map(ts -> price bigint)
+function record(symbol, ts, price) {
+  if (!seen.has(symbol)) seen.set(symbol, new Map());
+  const m = seen.get(symbol);
+  m.set(ts, price);
+  const cutoff = Date.now() - 15 * 86_400_000;
+  if (m.size > 140_000) for (const t of m.keys()) { if (t < cutoff) m.delete(t); else break; }
+}
+async function recordLatest() {
+  if (!markets.length) return;
+  try {
+    const latest = await oracle.latest(markets);
+    for (const [sym, v] of Object.entries(latest)) record(sym, v.timestamp, toPx(v.price));
+  } catch (e) { console.error('price poll:', e.message); }
+}
+
+async function tx(fn, args, payloadHex) {
   if (DRY) { console.log('[dry] would call', fn, args.map(String).join(',')); return; }
-  const { request } = await pub.simulateContract({ account, address: PERPS, abi: perpsAbi, functionName: fn, args });
-  const hash = await wallet.writeContract(request);
+  const data = encodeFunctionData({ abi: perpsAbi, functionName: fn, args }) + (payloadHex || '');
+  await pub.call({ account, to: PERPS, data }); // revert here instead of on-chain
+  const hash = await wallet.sendTransaction({ account, chain, to: PERPS, data });
   const rc = await pub.waitForTransactionReceipt({ hash });
   console.log(fn, args.map(String).join(','), rc.status, hash);
 }
 
-/** Find a round in [openTime, closeTime] that crossed liq. Walks back from the latest round of the current phase. */
-async function findCrossingRound(feed, p) {
-  const latest = await pub.readContract({ address: feed, abi: feedAbi, functionName: 'latestRoundData' });
-  const phase = latest[0] >> 64n;
-  let agg = latest[0] & ((1n << 64n) - 1n);
-  for (let n = 0; agg >= 1n && n < 5000; n++, agg--) {
-    const id = (phase << 64n) | agg;
-    const r = await pub.readContract({ address: feed, abi: feedAbi, functionName: 'getRoundData', args: [id] }).catch(() => null);
-    if (!r) continue;
-    const t = r[3];
-    if (t < p.openTime) break;
-    if (t > p.closeTime) continue;
-    const price = BigInt(r[1]);
-    if (p.isLong ? price <= p.liqPrice : price >= p.liqPrice) return id;
+async function fill(fn, id, symbol, requestTime) {
+  const ts = fillTimestamp(Number(requestTime));
+  if (Date.now() < ts + 5_000) return; // give the trader's app the first chance and the gateways time
+  const payload = await oracle.payload(symbol, ts);
+  await tx(fn, [id], payload.hex);
+}
+
+const crosses = (p, price) => (p.isLong ? price <= p.liqPrice : price >= p.liqPrice);
+
+/** A signed timestamp in [entryPriceTime, exitPriceTime] whose price crossed the liquidation level, or null. */
+async function findCrossing(symbol, p) {
+  const from = Number(p.entryPriceTime), to = Number(p.exitPriceTime);
+  // 1) prices the keeper recorded live
+  const rec = seen.get(symbol) || new Map();
+  const covered = [];
+  for (const [ts, price] of rec) {
+    if (ts < from || ts > to) continue;
+    covered.push(ts);
+    if (crosses(p, price)) return ts;
+  }
+  // 2) historical prices for the parts of the range the keeper did not record
+  covered.sort((a, b) => a - b);
+  const gaps = [];
+  let cursor = from;
+  for (const ts of covered) { if (ts - cursor > 3 * PACKAGE_INTERVAL_MS) gaps.push([cursor, ts]); cursor = ts; }
+  if (to - cursor > 3 * PACKAGE_INTERVAL_MS) gaps.push([cursor, to]);
+  const times = [];
+  for (const [a, b] of gaps) for (let t = a; t <= b && times.length < MAX_SCAN; t += SCAN_STEP) times.push(t);
+  if (times.length >= MAX_SCAN) console.warn(`position ${p.id}: history scan capped at ${MAX_SCAN} prices`);
+  for (let k = 0; k < times.length; k += 8) {
+    const batch = await Promise.all(times.slice(k, k + 8).map((t) => oracle.at(symbol, t).catch(() => null)));
+    for (const b of batch) {
+      if (!b) continue;
+      record(symbol, b.timestamp, toPx(b.price));
+      if (b.timestamp >= from && b.timestamp <= to && crosses(p, toPx(b.price))) return b.timestamp;
+    }
   }
   return null;
 }
@@ -60,32 +117,43 @@ async function findCrossingRound(feed, p) {
 async function tick() {
   if (!markets.length) {
     const n = await read('marketCount');
-    for (let i = 0n; i < n; i++) markets.push((await read('markets', [i]))[0]);
+    for (let i = 0n; i < n; i++) markets.push((await read('markets', [i]))[2]);
   }
   const head = await pub.getBlockNumber();
   const ev = perpsAbi.find((x) => x.name === 'PositionOpened');
   while (nextBlock <= head) {
     const end = nextBlock + CHUNK - 1n < head ? nextBlock + CHUNK - 1n : head;
-    for (const l of await pub.getLogs({ address: PERPS, event: ev, fromBlock: nextBlock, toBlock: end })) watch.set(l.args.id, true);
+    for (const l of await pub.getLogs({ address: PERPS, event: ev, fromBlock: nextBlock, toBlock: end })) watch.add(l.args.id);
     nextBlock = end + 1n;
   }
   const now = (await pub.getBlock()).timestamp;
-  const [win, maxDur] = await Promise.all([read('challengeWindow'), read('maxDuration')]);
-  for (const id of [...watch.keys()]) {
+  const [maxDur, fillDeadline] = await Promise.all([read('maxDuration'), read('fillDeadline')]);
+  for (const id of [...watch]) {
     try {
-      const p = await read('getPosition', [id]);
-      if (p.status === 1 && now > p.openTime + maxDur) await tx('expire', [id]);
-      else if (p.status === 2) {
-        const round = await findCrossingRound(markets[p.marketId], p);
-        if (round !== null && now <= p.closeTime + win) await tx('challenge', [id, round]);
-        else if (round === null && now > p.closeTime + win) await tx('settle', [id]);
-      } else if (p.status >= 3) watch.delete(id);
+      const p = { ...(await read('getPosition', [id])), id };
+      const symbol = markets[p.marketId];
+      if (p.status === S.Pending) {
+        if (now > p.openTime + fillDeadline) await tx('cancelOpen', [id]);
+        else await fill('fillOpen', id, symbol, p.openTime);
+      } else if (p.status === S.Open || p.status === S.ClosePending) {
+        if (now > p.openTime + maxDur) await tx('expire', [id]);
+        else if (p.status === S.ClosePending) await fill('fillClose', id, symbol, p.closeTime);
+      } else if (p.status === S.Closing) {
+        if (!verdicts.has(id)) verdicts.set(id, await findCrossing(symbol, p));
+        const ts = verdicts.get(id);
+        if (ts !== null && now <= p.settleAfter) {
+          const proof = await oracle.payload(symbol, ts);
+          console.log(`position ${id}: ${symbol} ${proof.price} at ${new Date(ts).toISOString()} crossed liq ${Number(p.liqPrice) / 1e8}`);
+          await tx('challenge', [id], proof.hex);
+        } else if (ts === null && now > p.settleAfter) await tx('settle', [id]);
+      } else if (p.status >= S.Settled) { watch.delete(id); verdicts.delete(id); }
     } catch (e) { console.error('position', String(id), e.shortMessage || e.message); }
   }
 }
 
 const once = process.argv.includes('--once');
+if (!once) setInterval(recordLatest, PACKAGE_INTERVAL_MS);
 do {
-  try { await tick(); } catch (e) { console.error('tick failed:', e.shortMessage || e.message); }
+  try { await tick(); await recordLatest(); } catch (e) { console.error('tick failed:', e.shortMessage || e.message); }
   if (!once) await new Promise((r) => setTimeout(r, POLL));
 } while (!once);

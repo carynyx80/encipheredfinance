@@ -1,16 +1,29 @@
 # Enciphered Finance
 
-Sealed-position perpetuals on Arbitrum One. Traders go long or short on BTC, ETH and SOL with up to 50x, against a USDC liquidity pool, priced by Chainlink. While a position is open, its side, size, leverage and liquidation price are not visible on-chain.
+Sealed-position perpetuals on Elysium (Kinetiq, chain 99901). Traders go long or short on BTC, ETH and SOL with up to 50x against a USDC liquidity pool. Prices are RedStone signed prices, verified on-chain. While a position is open, its side, size, leverage and liquidation price are not visible on-chain.
 
 > **Unaudited.** Margin per position (1,000 USDC) and pool size (100,000 USDC) are capped in the contract until an independent audit is done. Do not raise the caps before then.
+
+> **RedStone licence.** The on-chain verifier (`@redstone-finance/evm-connector`) and the SDK are published under the Business Source License 1.1, which allows non-production use only. Get RedStone's written permission (or a commercial licence) before deploying to mainnet with real funds.
+
+## Prices: RedStone pull model
+
+Elysium has no on-chain price feeds, so nothing is read from an oracle contract. RedStone's nodes sign a price package every 10 seconds; the app or keeper fetches one from RedStone's gateways and appends it to the calldata of the transaction that needs it. The contract (`PrimaryProdDataServiceConsumerBase`) accepts a price only if 3 of RedStone's 5 production signers signed it. The company wallet cannot set or change prices. The same contract works on any EVM chain.
+
+Because a signed package stays usable after it is signed, a trader who could choose the price would open at an old price they already know is stale. So every open and close is two steps:
+
+1. **Request:** `open` or `close` is mined at block time *T*. No price is involved.
+2. **Fill:** anyone (the trader's app does it automatically, the keeper as backup) calls `fillOpen` / `fillClose` with the package whose timestamp is in `[T, T + fillWindow]` (20 s). That price did not exist when the request landed.
+
+An open nobody fills within 30 minutes can be cancelled; the trader gets the margin back less 5%, so withholding a fill on purpose never pays.
 
 ## How it works
 
 | Step | On-chain | Hidden |
 |---|---|---|
-| **Open** | trader, market, margin, entry price (Chainlink), commitment `keccak256(trader, market, isLong, size, salt)`, encrypted note | side, size, leverage, liquidation price |
-| **Close** | trader reveals `isLong, size, salt`; contract checks the commitment, prices the exit, starts a challenge window | nothing (position is public from here) |
-| **Challenge** | anyone submits a Chainlink round between open and close that crossed the liquidation price → margin goes to the pool, 5% to the challenger | |
+| **Open** | trader, market, margin, commitment `keccak256(trader, market, isLong, size, salt)`, encrypted note; then the entry price from the fill | side, size, leverage, liquidation price |
+| **Close** | trader reveals `isLong, size, salt`; contract checks the commitment; the fill sets the exit price and starts a challenge window | nothing (position is public from here) |
+| **Challenge** | anyone submits a signed historical price timestamped between the entry and exit prices that crossed the liquidation price → margin goes to the pool, 5% to the challenger | |
 | **Settle** | after the window, anyone calls `settle`; payout goes to the trader, 30% of fees to the company wallet, the rest stays with LPs | |
 | **Expire** | positions not closed within 14 days forfeit margin to the pool | |
 
@@ -18,67 +31,81 @@ Solvency never depends on hidden data: size is capped at `margin × maxLeverage`
 
 The encrypted note is AES-GCM, keyed from the trader's wallet signature of a fixed message, so any device with the wallet can decrypt its own positions. The app also keeps a local backup.
 
-**Company wallet `0x0B6a2a3AB3189B7643e3B81F4e67a9aF78FBDF58`** is the owner and fee recipient. It can pause new opens, add markets and tune fees inside hard limits. It cannot move trader margin or LP funds, and it cannot stop anyone closing, settling or withdrawing.
+**Company wallet `0x0B6a2a3AB3189B7643e3B81F4e67a9aF78FBDF58`** is the owner and fee recipient. It can pause new opens, add markets and tune fees inside hard limits. It cannot move trader margin or LP funds, cannot set prices, and cannot stop anyone closing, settling or withdrawing.
 
 ### Known limits
 
 - Wallet address, market, margin and entry price are public. Use a fresh wallet for unlinkability.
-- Prices are Chainlink's. Entry and exit use the latest round, so fast moves between rounds can be gamed; fees and the oracle's deviation threshold limit this, but it is the main thing an auditor should model.
+- Liquidations are proven with RedStone's 10-second history. A dip shorter than 10 s between packages cannot be proven. How far back RedStone's gateways keep history is not documented; positions can stay open 14 days, so confirm retention with RedStone.
+- Liquidation is only enforced if someone challenges within the window. Run the keeper: it records every price it sees and fills gaps from history at `SCAN_STEP_SECONDS` spacing (60 s default), so a short dip during a keeper outage can be missed.
+- When a request's 20 s window contains two packages, whoever fills it can choose between them. Fees cover the small edge this gives.
 - LP share price ignores open positions' unrealised PnL (it is hidden). The 1-day withdrawal cooldown and reservation limit, but do not remove, informed-LP timing.
-- Liquidation is only enforced if someone challenges within the window. Run the keeper.
+- Fills depend on RedStone's gateways being reachable. If they are down, opens wait (and can be cancelled after 30 minutes) and closes wait.
 
 ## Layout
 
 ```
 contracts/   Foundry project: EncipheredPerps.sol, mocks, tests, deploy scripts
-web/         Static site: landing page (index.html) and trading app (app.html)
-keeper/      Bot that challenges dodged liquidations, settles and expires positions
-scripts/     Static server for Railway, viem bundle entry
+web/         Static site: landing page (index.html), trading app (app.html), js/oracle.js (RedStone client)
+keeper/      Bot that fills requests, challenges dodged liquidations, settles, cancels and expires
+scripts/     Static server, local RedStone stand-in, end-to-end tests, bundle entries
 ```
 
 ## Develop
 
 ```bash
-cd contracts && forge install --no-git foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts@v5.1.0
-forge test
+npm install
 ```
 
-Local end to end:
+```bash
+cd contracts && forge install --no-git foundry-rs/forge-std OpenZeppelin/openzeppelin-contracts@v5.1.0 && forge test
+```
+
+Local end to end (three terminals):
 
 ```bash
 anvil
 ```
 
 ```bash
-cd contracts && forge script script/DeployTestnet.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+npm run oracle:local
 ```
 
 ```bash
-npm install && npm start
+cd contracts && forge script script/DeployLocal.s.sol --rpc-url http://127.0.0.1:8545 --broadcast --private-key 0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80
 ```
 
-Open http://localhost:3000/app?chain=31337&dev=1 (uses Anvil's unlocked dev account; test buttons mint USDC and move mock prices).
+Then `npm start` and open http://localhost:3000/app?chain=31337&dev=1 (Anvil's unlocked dev account; test buttons mint USDC and move the local test price). `npm run oracle:local` signs with public Anvil keys and is only trusted by `EncipheredPerpsLocal`, which refuses to deploy outside chain 31337.
 
-## Deploy to Arbitrum One
+Signed-payload tests against the running local chain:
 
-You need ETH on Arbitrum for gas in the deployer wallet. Use a hardware wallet (`--ledger`) or `--interactive`; never put a private key in a file or chat.
+```bash
+npm run test:e2e
+```
+
+```bash
+node scripts/test-keeper-local.mjs
+```
+
+After changing `scripts/*-entry.js`, run `npm run build:vendor` and bump the `?v=` on the vendor imports in `web/js/app.js`.
+
+## Deploy to Elysium mainnet
+
+You need HYPE on Elysium for gas in the deployer wallet. Use a hardware wallet (`--ledger`) or `--interactive`; never put a private key in a file or chat. Confirm RedStone's licence first (see above).
 
 1. Deploy:
    ```bash
-   cd contracts && forge script script/DeployArbitrum.s.sol --rpc-url https://arb1.arbitrum.io/rpc --broadcast --ledger --verify --etherscan-api-key $ARBISCAN_KEY
+   cd contracts && forge script script/DeployElysium.s.sol --rpc-url https://rpc.elysium.kinetiq.xyz --broadcast --ledger
    ```
-   It prints the `EncipheredPerps` address and deploy block. It adds BTC, ETH and SOL markets and starts an ownership transfer to the company wallet.
-2. From the company wallet, call `acceptOwnership()` on the contract (Arbiscan "Write contract" works).
+   It prints the `EncipheredPerps` address and deploy block, adds BTC, ETH and SOL markets, and starts an ownership transfer to the company wallet. It uses Kinetiq's canonical USDC `0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65`.
+2. From the company wallet, call `acceptOwnership()` on the contract.
 3. Seed the pool: approve USDC to the contract and call `deposit(amount)`. Trading needs free liquidity of at least 9× the margin of each position.
-4. In `web/js/config.js`, set `perps` and `deployBlock` for chain 42161. Commit and push; Vercel and Railway redeploy.
+4. In `web/js/config.js`, set `perps` and `deployBlock` for chain 99901. Commit and push; Vercel and Railway redeploy.
 5. Run the keeper (below).
 
-## Deploy to Elysium (Kinetiq, chain 99901)
+Try it first on Elysium testnet (99801) with faucet USDC and real RedStone prices: `forge script script/DeployTestnet.s.sol --rpc-url https://testnet-rpc.elysium.kinetiq.xyz --broadcast --ledger`, set `perps` for 99801, open `/app?chain=99801`.
 
-Supported in the code, not deployed yet: **Elysium has no live price oracle** (no Chainlink, Pyth or RedStone feeds; the HyperCore market-data precompile is scheduled for a later ArbOS upgrade). The contract needs Chainlink-compatible feeds with round history to price trades and prove liquidations.
-
-- Testnet (99801), with mock USDC and prices: `forge script script/DeployTestnet.s.sol --rpc-url https://testnet-rpc.elysium.kinetiq.xyz --broadcast --ledger`, then set `perps` for 99801 in `web/js/config.js` and open `/app?chain=99801`.
-- Mainnet, once feeds exist: `BTC_FEED=.. ETH_FEED=.. SOL_FEED=.. forge script script/DeployElysium.s.sol --rpc-url https://rpc.elysium.kinetiq.xyz --broadcast --ledger`. It uses Kinetiq's canonical USDC `0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65` and refuses to run if a feed is missing or stale. Gas is paid in HYPE.
+Arbitrum One works the same way with `script/DeployArbitrum.s.sol` (adds the sequencer-uptime check) and `?chain=42161`.
 
 ## Keeper on Railway
 
@@ -86,9 +113,9 @@ Create a second service from this repo with:
 
 - Build: `npm ci --prefix keeper`
 - Start: `node keeper/keeper.mjs`
-- Variables: `RPC_URL` (a paid Arbitrum RPC is recommended), `PERPS_ADDRESS`, `START_BLOCK` (deploy block), `KEEPER_PRIVATE_KEY` (a dedicated wallet holding only a little ETH for gas; set it in the Railway dashboard yourself)
+- Variables: `RPC_URL` (`https://rpc.elysium.kinetiq.xyz` or a provider endpoint), `PERPS_ADDRESS`, `START_BLOCK` (deploy block), `KEEPER_PRIVATE_KEY` (a dedicated wallet holding only a little HYPE for gas; set it in the Railway dashboard yourself). Optional: `ORACLE_URLS`, `SCAN_STEP_SECONDS`, `POLL_SECONDS`.
 
-Without `KEEPER_PRIVATE_KEY` it runs in dry-run mode and only logs what it would do.
+Without `KEEPER_PRIVATE_KEY` it runs in dry-run mode and only logs what it would do. Keep it running continuously: it records every signed price it sees, which is how it proves short dips.
 
 ## Hosting
 

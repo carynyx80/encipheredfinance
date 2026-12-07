@@ -1,18 +1,19 @@
 import {
   createPublicClient, createWalletClient, http, custom, parseAbi, keccak256, encodeAbiParameters,
   toHex, hexToBytes, bytesToHex, formatUnits, parseUnits, defineChain, getAddress, BaseError,
-} from '../vendor/viem.js';
-import { NETWORKS, DEFAULT_CHAIN } from './config.js';
+  encodeFunctionData, decodeErrorResult,
+} from '../vendor/viem.js?v=3';
+import { NETWORKS, DEFAULT_CHAIN, SYMBOLS } from './config.js';
 import {
-  PERPS_ABI, ERC20_ABI, FEED_ABI, STATUS, KEY_MESSAGE, makeCore,
-  liquidationPrice, pnlOf, estimateFees, roundHistory,
+  PERPS_ABI, ERC20_ABI, STATUS, S as ST, KEY_MESSAGE, makeCore,
+  liquidationPrice, pnlOf, estimateFees,
 } from './core.js';
+import { makeOracle, REDSTONE_PROD_SIGNERS, LOCAL_SIGNERS, fillTimestamp } from './oracle.js';
 
 const $ = (id) => document.getElementById(id);
 const core = makeCore({ keccak256, encodeAbiParameters, toHex, hexToBytes, bytesToHex });
 const perpsAbi = parseAbi(PERPS_ABI);
 const erc20Abi = parseAbi(ERC20_ABI);
-const feedAbi = parseAbi(FEED_ABI);
 
 // ---------------------------------------------------------------- network
 const qs = new URLSearchParams(location.search);
@@ -28,11 +29,16 @@ const chain = defineChain({
 });
 const pub = createPublicClient({ chain, transport: http(net.rpc) });
 const PERPS = net.perps ? getAddress(net.perps) : null;
+const LOCAL_ORACLE = net.oracle.signers === 'local';
+// The RedStone SDK is ~1 MB, so load it after the page is up.
+const oracleReady = import('../vendor/redstone.js?v=1').then((sdk) =>
+  makeOracle(sdk, { urls: net.oracle.urls, signers: LOCAL_ORACLE ? LOCAL_SIGNERS : REDSTONE_PROD_SIGNERS }));
+const toPx = (n) => BigInt(Math.round(n * 1e8)); // RedStone values -> 8-decimal bigint
 
 // ---------------------------------------------------------------- state
 const S = {
   account: null, wallet: null, key: null, devWallet: false,
-  usdc: null, markets: [], m: 0, params: {}, pool: {}, price: null, priceAge: 0,
+  usdc: null, markets: [], m: 0, params: {}, pool: {}, price: null, priceAge: 0, marks: {},
   history: [], positions: [], balance: 0n, allowance: 0n, side: true, lp: {},
 };
 
@@ -44,21 +50,41 @@ const junk = (n) => Array.from({ length: n }, () => 'abcdef0123456789'[Math.rand
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function say(el, text, err = false) { $(el).textContent = text; $(el).classList.toggle('err', err); }
+const ERROR_TEXT = {
+  PriceOutOfWindow: 'That signed price is outside the fill window for this order.',
+  StalePrice: 'The signed price is too old.',
+  SignerNotAuthorised: 'The price was not signed by an authorised RedStone signer.',
+  InsufficientNumberOfUniqueSigners: 'Not enough RedStone signers on that price.',
+  PoolCapacity: 'Not enough free pool liquidity.',
+  BadStatus: 'That position is not in the right state for this action.',
+  TooEarly: 'Too early for that.',
+  TooLate: 'Too late for that.',
+  NotLiquidating: 'That price did not cross the liquidation level.',
+  Paused: 'New positions are paused.',
+};
 function errText(e) {
+  const raw = e?.walk?.((x) => typeof x?.data === 'string' && x.data.startsWith('0x'))?.data;
+  if (raw && raw.length >= 10) {
+    try { const { errorName } = decodeErrorResult({ abi: perpsAbi, data: raw }); return ERROR_TEXT[errorName] || errorName; } catch { /* unknown error */ }
+  }
   if (e instanceof BaseError) return e.shortMessage || e.message;
   return e?.message || String(e);
 }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ---------------------------------------------------------------- boot
 $('netChip').textContent = net.name;
 if (!PERPS) {
   $('bannerDeploy').classList.add('show');
-  $('bannerDeploy').textContent = `Contracts are not deployed on ${net.name} yet. The page shows live oracle prices once a market address is configured.`;
+  $('bannerDeploy').textContent = `Contracts are not deployed on ${net.name} yet. Prices below are live RedStone signed prices.`;
 }
 if (net.mock) {
   $('bannerNet').classList.add('show');
-  $('bannerNet').textContent = 'Test network: USDC and prices are mock contracts.';
+  $('bannerNet').textContent = LOCAL_ORACLE
+    ? 'Local network: faucet USDC, prices signed by local test keys.'
+    : 'Test network: faucet USDC. Prices are real RedStone signed prices.';
   $('dev').hidden = false;
+  for (const b of document.querySelectorAll('.localOnly')) b.hidden = !LOCAL_ORACLE;
 }
 
 function renderMarkets() {
@@ -67,21 +93,21 @@ function renderMarkets() {
 
 async function loadStatic() {
   if (!PERPS) {
-    S.markets = (net.feeds || []).map((f, i) => ({ id: i, feed: f.feed, enabled: true, symbol: f.symbol }));
+    S.markets = SYMBOLS.map((symbol, i) => ({ id: i, enabled: true, symbol }));
     renderMarkets();
     return;
   }
   const r = (fn, args = []) => pub.readContract({ address: PERPS, abi: perpsAbi, functionName: fn, args });
-  const [usdc, count, maxLev, cap, fee, borrow, win, maxDur, maxMargin, cool] = await Promise.all([
+  const [usdc, count, maxLev, cap, fee, borrow, win, maxDur, maxMargin, cool, fillDeadline] = await Promise.all([
     r('usdc'), r('marketCount'), r('maxLeverage'), r('profitCap'), r('tradeFeeBps'), r('borrowBpsPerHour'),
-    r('challengeWindow'), r('maxDuration'), r('maxMarginPerPosition'), r('lpCooldown'),
+    r('challengeWindow'), r('maxDuration'), r('maxMarginPerPosition'), r('lpCooldown'), r('fillDeadline'),
   ]);
   S.usdc = usdc;
-  S.params = { maxLev, cap, fee, borrow, win, maxDur, maxMargin, cool };
+  S.params = { maxLev, cap, fee, borrow, win, maxDur, maxMargin, cool, fillDeadline };
   S.markets = [];
   for (let i = 0n; i < count; i++) {
-    const [feed, , enabled, symbol] = await r('markets', [i]);
-    S.markets.push({ id: Number(i), feed, enabled, symbol });
+    const [feedId, enabled, symbol] = await r('markets', [i]);
+    S.markets.push({ id: Number(i), feedId, enabled, symbol });
   }
   renderMarkets();
   $('lev').max = String(maxLev);
@@ -101,26 +127,45 @@ $('mkts').addEventListener('click', (e) => {
 });
 
 // ---------------------------------------------------------------- prices + chart
+const HISTORY_POINTS = 30, HISTORY_STEP = 120_000; // one hour of signed prices, 2 minutes apart
+async function loadHistory(symbol) {
+  const oracle = await oracleReady;
+  const end = Date.now() - 20_000;
+  const times = Array.from({ length: HISTORY_POINTS }, (_, k) => end - (HISTORY_POINTS - 1 - k) * HISTORY_STEP);
+  const out = [];
+  for (let k = 0; k < times.length; k += 6) { // a few requests at a time
+    const batch = await Promise.all(times.slice(k, k + 6).map((t) => oracle.at(symbol, t).catch(() => null)));
+    for (const b of batch) if (b) out.push({ time: b.timestamp / 1000, price: toPx(b.price) });
+  }
+  return out;
+}
+
 async function refreshPrice(full = false) {
   const m = S.markets[S.m]; if (!m) return;
   try {
-    const [roundId, answer, , updatedAt] = await pub.readContract({ address: m.feed, abi: feedAbi, functionName: 'latestRoundData' });
-    S.price = answer; S.priceAge = Number(updatedAt);
-    $('kPrice').textContent = px(answer);
+    const oracle = await oracleReady;
+    const latest = await oracle.latest(S.markets.map((x) => x.symbol));
+    for (const x of S.markets) if (latest[x.symbol]) S.marks[x.id] = toPx(latest[x.symbol].price);
+    const cur = latest[m.symbol];
+    if (!cur) throw new Error(`no ${m.symbol} price from RedStone`);
+    S.price = toPx(cur.price); S.priceAge = cur.timestamp / 1000;
+    $('kPrice').textContent = px(S.price);
     $('kAge').textContent = ago(S.priceAge);
-    const last = S.history[S.history.length - 1];
     if (full || !S.history.length) {
-      S.history = await roundHistory(pub, m.feed, 120, !!net.multicall3, feedAbi);
-    } else if (!last || last.roundId !== roundId) {
-      S.history.push({ roundId, price: answer, time: Number(updatedAt) });
-      if (S.history.length > 240) S.history.shift();
+      S.history = await loadHistory(m.symbol);
+      if (S.markets[S.m] !== m) return; // market changed while loading
+    }
+    const last = S.history[S.history.length - 1];
+    if (!last || last.time < S.priceAge) {
+      S.history.push({ time: S.priceAge, price: S.price });
+      if (S.history.length > 400) S.history.shift();
     }
     $('chartEmpty').hidden = S.history.length > 1;
     drawChart();
     renderForm();
   } catch (e) {
     $('chartEmpty').hidden = false;
-    $('chartEmpty').textContent = 'Could not read the oracle: ' + errText(e);
+    $('chartEmpty').textContent = 'Could not load RedStone prices: ' + errText(e);
   }
 }
 
@@ -129,7 +174,7 @@ function drawChart() {
   const box = $('chartBox'), W = box.clientWidth, H = box.clientHeight, r = devicePixelRatio || 1;
   cv.width = W * r; cv.height = H * r; ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H);
   const h = S.history; if (h.length < 2) return;
-  const mine = S.positions.filter((p) => p.marketId === S.m && p.status === 1 && p.note);
+  const mine = S.positions.filter((p) => p.marketId === S.m && p.status === ST.Open && p.note);
   const vals = h.map((x) => Number(x.price));
   for (const p of mine) vals.push(Number(p.entryPrice), Number(p.liq));
   let hi = Math.max(...vals), lo = Math.min(...vals);
@@ -143,7 +188,7 @@ function drawChart() {
     ctx.strokeStyle = '#1d1d22'; ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(W - padR, yy); ctx.stroke();
     ctx.fillStyle = '#6f6f76'; ctx.fillText(px(BigInt(Math.round(v))), W - padR + 8, yy);
   }
-  // step line: oracle price holds until the next round
+  // step line: each signed price holds until the next one
   const grad = ctx.createLinearGradient(0, padT, 0, H - padB);
   grad.addColorStop(0, 'rgba(236,235,230,.16)'); grad.addColorStop(1, 'rgba(236,235,230,0)');
   ctx.beginPath(); ctx.moveTo(x(h[0].time), y(vals[0]));
@@ -159,7 +204,7 @@ function drawChart() {
   for (const p of mine) { tag(Number(p.entryPrice), 'entry', '#8d8d93', [2, 3]); tag(Number(p.liq), 'liq', '#ef5b68', [4, 4]); }
   tag(Number(h[h.length - 1].price), px(h[h.length - 1].price), '#ecebe6', [3, 4]);
   ctx.fillStyle = '#6f6f76'; ctx.textBaseline = 'alphabetic'; ctx.font = '12.5px Geist, sans-serif';
-  ctx.fillText(`${S.markets[S.m]?.symbol}/USD · Chainlink · last ${h.length} updates`, 10, H - 8);
+  ctx.fillText(`${S.markets[S.m]?.symbol}/USD · RedStone signed prices · ${h.length} points`, 10, H - 8);
 }
 const chartRO = new ResizeObserver(drawChart); chartRO.observe($('chartBox'));
 
@@ -241,14 +286,38 @@ async function refreshAccount() {
   renderForm();
 }
 
-async function send(fn, args, msgEl) {
-  const { request } = await pub.simulateContract({ account: S.account, address: PERPS, abi: perpsAbi, functionName: fn, args });
-  const hash = await S.wallet.writeContract(request);
+async function send(fn, args, msgEl, payloadHex) {
+  let hash;
+  if (payloadHex) {
+    // RedStone payload rides at the end of the calldata
+    const data = encodeFunctionData({ abi: perpsAbi, functionName: fn, args }) + payloadHex;
+    await pub.call({ account: S.account, to: PERPS, data }); // surfaces reverts before the wallet prompt
+    hash = await S.wallet.sendTransaction({ account: S.account, chain, to: PERPS, data });
+  } else {
+    const { request } = await pub.simulateContract({ account: S.account, address: PERPS, abi: perpsAbi, functionName: fn, args });
+    hash = await S.wallet.writeContract(request);
+  }
   say(msgEl, 'Waiting for confirmation…');
   const rc = await pub.waitForTransactionReceipt({ hash });
   if (rc.status !== 'success') throw new Error('Transaction reverted');
   return rc;
 }
+
+/** Fill an open or close request with the first signed price at or after the request's block time. */
+async function fillRequest(fn, id, requestTime, symbol, msgEl) {
+  const oracle = await oracleReady;
+  const ts = fillTimestamp(requestTime);
+  const wait = ts + 2_000 - Date.now();
+  if (wait > 0) { say(msgEl, `Waiting for the next signed ${symbol} price (${Math.ceil(wait / 1000)} s)…`); await sleep(wait); }
+  let payload, lastErr;
+  for (let k = 0; k < 6 && !payload; k++) { // gateways can take a few seconds to serve a new package
+    try { payload = await oracle.payload(symbol, ts); } catch (e) { lastErr = e; await sleep(3_000); }
+  }
+  if (!payload) throw lastErr;
+  say(msgEl, `Filling at ${px(toPx(payload.price))}. Confirm in your wallet…`);
+  return send(fn, [id], msgEl, payload.hex);
+}
+const blockTime = async (rc) => Number((await pub.getBlock({ blockNumber: rc.blockNumber })).timestamp);
 
 async function ensureAllowance(amount, msgEl) {
   if (S.allowance >= amount) return;
@@ -312,8 +381,10 @@ $('trade').onsubmit = async (e) => {
     await ensureAllowance(margin, 'tMsg');
     say('tMsg', 'Confirm the sealed order in your wallet…');
     const rc = await send('open', [BigInt(m.id), margin, c, note], 'tMsg');
-    backupNote(rc, { isLong: S.side, size: size.toString(), salt });
-    say('tMsg', `Opened. The chain recorded ${m.symbol}, ${usd(margin)} margin and a sealed commitment.`);
+    const id = backupNote(rc, { isLong: S.side, size: size.toString(), salt });
+    loadPositions();
+    await fillRequest('fillOpen', id, await blockTime(rc), m.symbol, 'tMsg');
+    say('tMsg', `Opened. The chain recorded ${m.symbol}, ${usd(margin)} margin, the entry price and a sealed commitment.`);
     await Promise.all([refreshAccount(), refreshPool(), loadPositions()]);
   } catch (err) { say('tMsg', errText(err), true); }
   $('goTrade').disabled = false; renderForm();
@@ -325,8 +396,10 @@ function loadStore() { try { return JSON.parse(localStorage.getItem(storeKey()))
 function saveStore(s) { try { localStorage.setItem(storeKey(), JSON.stringify(s)); } catch { /* storage unavailable */ } }
 function backupNote(rc, note) {
   const log = rc.logs.find((l) => l.address.toLowerCase() === PERPS.toLowerCase() && l.topics.length === 4);
-  if (!log) return;
-  const st = loadStore(); st.notes[BigInt(log.topics[1]).toString()] = note; saveStore(st);
+  if (!log) return null;
+  const id = BigInt(log.topics[1]);
+  const st = loadStore(); st.notes[id.toString()] = note; saveStore(st);
+  return id;
 }
 
 // ---------------------------------------------------------------- positions
@@ -352,8 +425,8 @@ async function loadPositions() {
     let n = null;
     if (S.key) n = await core.decryptNote(S.key, note);
     if (!n && st.notes[id]) n = { isLong: st.notes[id].isLong, size: BigInt(st.notes[id].size), salt: st.notes[id].salt };
-    const row = { id: BigInt(id), marketId: Number(p.marketId), status: Number(p.status), margin: p.margin, entryPrice: p.entryPrice, openTime: Number(p.openTime), closeTime: Number(p.closeTime), payout: p.payout, revealed: p, note: n };
-    if (n) row.liq = liquidationPrice(p.entryPrice, p.margin, n.size, n.isLong);
+    const row = { id: BigInt(id), marketId: Number(p.marketId), status: Number(p.status), margin: p.margin, entryPrice: p.entryPrice, openTime: Number(p.openTime), closeTime: Number(p.closeTime), settleAfter: Number(p.settleAfter), payout: p.payout, revealed: p, note: n };
+    if (n && p.entryPrice) row.liq = liquidationPrice(p.entryPrice, p.margin, n.size, n.isLong);
     out.push(row);
   }
   S.positions = out.reverse();
@@ -361,49 +434,51 @@ async function loadPositions() {
   drawChart();
 }
 
-async function marksByMarket() {
-  const marks = {};
-  await Promise.all(S.markets.map(async (m) => {
-    try { const r = await pub.readContract({ address: m.feed, abi: feedAbi, functionName: 'latestRoundData' }); marks[m.id] = r[1]; } catch { /* skip */ }
-  }));
-  return marks;
-}
-
 async function renderPositions() {
   const body = $('posBody');
   if (!S.account) return;
   if (!S.positions.length) { body.innerHTML = '<tr><td class="note" colspan="10">No positions yet. Open one above.</td></tr>'; return; }
   const pubView = $('pubView').checked;
-  const marks = await marksByMarket();
-  const needKey = S.positions.some((p) => !p.note && p.status === 1);
+  const marks = S.marks;
+  const needKey = S.positions.some((p) => !p.note && (p.status === ST.Open || p.status === ST.Pending));
   const now = Number((await pub.getBlock()).timestamp); // chain time decides settle/expiry
   body.innerHTML = (needKey ? '<tr><td class="note" colspan="10"><button type="button" data-act="unlock">Unlock sealed positions</button> Sign the key message to decrypt your positions on this device.</td></tr>' : '') +
     S.positions.map((p) => {
       const sym = esc(S.markets[p.marketId]?.symbol ?? '?') + '-PERP';
       const st = STATUS[p.status];
       const hidden = (n) => `<span class="mute">${junk(n)}</span>`;
-      if (pubView && p.status === 1) {
-        return `<tr><td>${p.id}</td><td>${sym}</td><td>${hidden(5)}</td><td>${hidden(9)}</td><td>${usd(p.margin)}</td><td>${px(p.entryPrice)}</td><td>${hidden(8)}</td><td>${hidden(7)}</td><td><span class="badge">${st}</span></td><td></td></tr>`;
+      const sealed = p.status === ST.Open || p.status === ST.Pending || p.status === ST.Cancelled;
+      const entry = p.entryPrice ? px(p.entryPrice) : '—';
+      if (pubView && sealed) {
+        return `<tr><td>${p.id}</td><td>${sym}</td><td>${hidden(5)}</td><td>${hidden(9)}</td><td>${usd(p.margin)}</td><td>${entry}</td><td>${hidden(8)}</td><td>${hidden(7)}</td><td><span class="badge">${st}</span></td><td></td></tr>`;
       }
       const n = p.note, rv = p.revealed;
-      const isLong = p.status >= 2 ? rv.isLong : n?.isLong;
-      const size = p.status >= 2 ? rv.size : n?.size;
-      const liq = p.status >= 2 ? rv.liqPrice : p.liq;
+      const isLong = sealed ? n?.isLong : rv.isLong;
+      const size = sealed ? n?.size : rv.size;
+      const liq = sealed ? p.liq : rv.liqPrice;
       let pnl = '—', act = '';
-      if (p.status === 1 && n && marks[p.marketId]) {
+      if (p.status === ST.Pending) {
+        const cancelAt = p.openTime + Number(S.params.fillDeadline);
+        pnl = '<span class="mute">waiting for price</span>';
+        act = `<button type="button" data-act="fillOpen" data-id="${p.id}">Fill</button>` + (now > cancelAt ? ` <button type="button" data-act="cancelOpen" data-id="${p.id}">Cancel</button>` : '');
+      } else if (p.status === ST.Open && n && marks[p.marketId]) {
         const v = pnlOf(p.entryPrice, marks[p.marketId], n.size, n.isLong);
         const crossed = n.isLong ? marks[p.marketId] <= p.liq : marks[p.marketId] >= p.liq;
         pnl = crossed ? '<span class="dn">past liq.</span>' : `<span class="${v >= 0n ? 'up' : 'dn'}">${v >= 0n ? '+' : '−'}${usd(v < 0n ? -v : v)}</span>`;
         const left = p.openTime + Number(S.params.maxDur) - now;
         act = `<button type="button" data-act="close" data-id="${p.id}">Close</button>` + (left < 86400 ? ` <span class="dn">${Math.max(0, Math.floor(left / 3600))}h left</span>` : '');
-      } else if (p.status === 2) {
-        const ready = p.closeTime + Number(S.params.win);
+      } else if (p.status === ST.ClosePending) {
+        pnl = '<span class="mute">waiting for exit price</span>';
+        act = `<button type="button" data-act="fillClose" data-id="${p.id}">Fill</button>`;
+      } else if (p.status === ST.Closing) {
+        const ready = p.settleAfter;
         pnl = `<span>${usd(rv.payout)} due</span>`;
         act = now > ready ? `<button type="button" data-act="settle" data-id="${p.id}">Settle</button>` : `<span class="mute">settle in ${Math.ceil((ready - now) / 60)}m</span>`;
-      } else if (p.status === 3) pnl = `<span>${usd(rv.payout)} paid</span>`;
-      else if (p.status === 4) pnl = '<span class="dn">margin lost</span>';
-      else if (p.status === 5) pnl = '<span class="dn">expired</span>';
-      return `<tr><td>${p.id}</td><td>${sym}</td><td class="${isLong === undefined ? '' : isLong ? 'up' : 'dn'}">${isLong === undefined ? '?' : isLong ? 'Long' : 'Short'}</td><td>${size !== undefined ? usd(size) : '?'}</td><td>${usd(p.margin)}</td><td>${px(p.entryPrice)}</td><td>${liq ? px(liq) : '?'}</td><td>${pnl}</td><td><span class="badge">${st}</span></td><td>${act}</td></tr>`;
+      } else if (p.status === ST.Settled) pnl = `<span>${usd(rv.payout)} paid</span>`;
+      else if (p.status === ST.Liquidated) pnl = '<span class="dn">margin lost</span>';
+      else if (p.status === ST.Expired) pnl = '<span class="dn">expired</span>';
+      else if (p.status === ST.Cancelled) pnl = '<span class="mute">refunded less 5%</span>';
+      return `<tr><td>${p.id}</td><td>${sym}</td><td class="${isLong === undefined ? '' : isLong ? 'up' : 'dn'}">${isLong === undefined ? '?' : isLong ? 'Long' : 'Short'}</td><td>${size !== undefined ? usd(size) : '?'}</td><td>${usd(p.margin)}</td><td>${entry}</td><td>${liq ? px(liq) : '?'}</td><td>${pnl}</td><td><span class="badge">${st}</span></td><td>${act}</td></tr>`;
     }).join('');
 }
 $('pubView').onchange = renderPositions;
@@ -414,9 +489,17 @@ $('posBody').addEventListener('click', async (e) => {
   try {
     if (b.dataset.act === 'unlock') { await unlockKey(); await loadPositions(); return; }
     const p = S.positions.find((x) => x.id === BigInt(b.dataset.id));
+    const symbol = S.markets[p.marketId].symbol;
     if (b.dataset.act === 'close') {
       say('tMsg', 'Revealing and closing. The payout unlocks after the challenge window.');
-      await send('close', [p.id, p.note.isLong, p.note.size, p.note.salt], 'tMsg');
+      const rc = await send('close', [p.id, p.note.isLong, p.note.size, p.note.salt], 'tMsg');
+      await fillRequest('fillClose', p.id, await blockTime(rc), symbol, 'tMsg');
+    } else if (b.dataset.act === 'fillOpen') {
+      await fillRequest('fillOpen', p.id, p.openTime, symbol, 'tMsg');
+    } else if (b.dataset.act === 'fillClose') {
+      await fillRequest('fillClose', p.id, p.closeTime, symbol, 'tMsg');
+    } else if (b.dataset.act === 'cancelOpen') {
+      await send('cancelOpen', [p.id], 'tMsg');
     } else if (b.dataset.act === 'settle') {
       await send('settle', [p.id], 'tMsg');
     }
@@ -474,15 +557,14 @@ $('faucet').onclick = async () => {
   } catch (err) { say('tMsg', errText(err), true); }
 };
 $('dev').addEventListener('click', async (e) => {
-  const b = e.target.closest('button[data-mv]'); if (!b || !S.price) return;
+  const b = e.target.closest('button[data-mv]'); if (!b || !LOCAL_ORACLE) return;
   try {
-    if (!S.account) await connect();
-    const next = S.price + S.price * BigInt(Math.round(Number(b.dataset.mv) * 10000)) / 10000n;
-    const hash = await S.wallet.writeContract({ address: S.markets[S.m].feed, abi: feedAbi, functionName: 'setAnswer', args: [next], account: S.account, chain });
-    await pub.waitForTransactionReceipt({ hash });
-    await refreshPrice();
-    renderPositions();
-  } catch (err) { say('tMsg', 'Only the deployer can move mock prices: ' + errText(err), true); }
+    const sym = S.markets[S.m].symbol;
+    const r = await fetch(`${net.oracle.urls[0]}/move?symbol=${sym}&pct=${b.dataset.mv}`, { method: 'POST' });
+    if (!r.ok) throw new Error('local oracle refused');
+    say('tMsg', `${sym} test price moves ${b.dataset.mv}% from the next signed package.`);
+    setTimeout(() => { refreshPrice(); renderPositions(); }, 11_000);
+  } catch (err) { say('tMsg', 'Local oracle not reachable (npm run oracle:local): ' + errText(err), true); }
 });
 
 // ---------------------------------------------------------------- run
@@ -492,7 +574,7 @@ $('dev').addEventListener('click', async (e) => {
     await Promise.all([refreshPrice(true), refreshPool()]);
   } catch (e) { say('tMsg', 'Could not reach ' + net.name + ': ' + errText(e), true); }
   renderForm();
-  setInterval(() => { refreshPrice(); $('kAge').textContent = S.priceAge ? ago(S.priceAge) : '—'; }, 8000);
+  setInterval(() => { refreshPrice(); $('kAge').textContent = S.priceAge ? ago(S.priceAge) : '—'; }, 10000);
   setInterval(() => { refreshPool(); if (S.account) { refreshAccount(); renderPositions(); } }, 20000);
   if (net.mock && !window.ethereum && qs.get('dev') === '1') connect();
 })();

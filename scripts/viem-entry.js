@@ -1,1 +1,1 @@
-export { createPublicClient, createWalletClient, http, custom, parseAbi, keccak256, encodeAbiParameters, toHex, hexToBytes, bytesToHex, formatUnits, parseUnits, defineChain, getAddress, BaseError, ContractFunctionRevertedError } from 'viem';
+export { createPublicClient, createWalletClient, http, custom, parseAbi, keccak256, encodeAbiParameters, encodeFunctionData, decodeFunctionResult, decodeErrorResult, toHex, hexToBytes, bytesToHex, formatUnits, parseUnits, defineChain, getAddress, BaseError, ContractFunctionRevertedError } from 'viem';
