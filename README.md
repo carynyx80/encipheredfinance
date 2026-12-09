@@ -1,6 +1,6 @@
-# Enciphered Finance
+# Perps Finance
 
-Sealed-position perpetuals on Elysium (Kinetiq, chain 99901). Site: https://www.encipheredfinance.xyz. The signed-price contract is deployed from `/deploy`; the earlier RedStone-priced contract `0x10f736D560A5a1E4CDa63e895F1BD4C2Edfa4D14` is retired (its pool was never funded).
+Sealed-position perpetuals on Elysium (Kinetiq, chain 99901). Site: https://www.perpsfinance.site. The signed-price contract is deployed from `/deploy`; the earlier RedStone-priced contract `0x10f736D560A5a1E4CDa63e895F1BD4C2Edfa4D14` is retired (its pool was never funded).
 
 > **Trusted price signer.** Elysium has no oracle today (no Chainlink, Pyth, RedStone, Stork, API3 or Supra deployment), Pyth and RedStone now need paid or approved API keys, and Elysium's built-in HyperCore price precompile has not shipped. So prices come from our own **price signer**, which signs Hyperliquid's public oracle price. Whoever controls the signer key can sign any price: they could liquidate traders and drain the pool. Users must trust the operator. Keep the signer service private, and switch to Elysium's precompile when it ships.
 
@@ -97,7 +97,7 @@ After changing `scripts/*-entry.js`, run `npm run build:vendor` and bump the `?v
 
 ## Deploy to Elysium mainnet
 
-**From the browser (no tools needed):** open `/deploy` on the site (e.g. https://www.encipheredfinance.xyz/deploy), connect the deploying wallet on Elysium, check that the price signer address shown matches `https://prices.encipheredfinance.xyz/v1/signers`, tick the confirmation and press Deploy. The contract trusts that signer (1 signature). The wallet signs each step: deploy, three markets, and an ownership offer to the company wallet (skipped if the company wallet deploys). The page then links to the app on the new contract, can seed the pool, and shows an **Accept ownership** button when the company wallet connects. Progress is saved in the browser, so a rejected step can be resumed. After changing the contract, run `npm run build:deploy` to refresh `web/artifacts/bytecode.json`.
+**From the browser (no tools needed):** open `/deploy` on the site (e.g. https://www.perpsfinance.site/deploy), connect the deploying wallet on Elysium, check that the price signer address shown matches `https://prices.perpsfinance.site/v1/signers`, tick the confirmation and press Deploy. The contract trusts that signer (1 signature). The wallet signs each step: deploy, three markets, and an ownership offer to the company wallet (skipped if the company wallet deploys). The page then links to the app on the new contract, can seed the pool, and shows an **Accept ownership** button when the company wallet connects. Progress is saved in the browser, so a rejected step can be resumed. After changing the contract, run `npm run build:deploy` to refresh `web/artifacts/bytecode.json`.
 
 **From the command line:**
 
@@ -119,7 +119,7 @@ Arbitrum One works the same way with `script/DeployArbitrum.s.sol` (adds the seq
 
 ## Price signer on Railway
 
-Service from this repo with build `npm ci --prefix signer`, start `node signer/signer.mjs`, a volume mounted at `/data` and `DATA_DIR=/data`. Public domain: `prices.encipheredfinance.xyz`. Optional: `FEEDS`, `MAX_DEVIATION_BPS`, `MAX_JUMP_BPS`. Run one instance only.
+Service from this repo with build `npm ci --prefix signer`, start `node signer/signer.mjs`, a volume mounted at `/data` and `DATA_DIR=/data`. Public domain: `prices.perpsfinance.site`. Optional: `FEEDS`, `MAX_DEVIATION_BPS`, `MAX_JUMP_BPS`. Run one instance only.
 
 ## Keeper on Railway
 
@@ -127,7 +127,7 @@ Create a second service from this repo with:
 
 - Build: `npm ci --prefix keeper`
 - Start: `node keeper/keeper.mjs`
-- Variables: `RPC_URL` (`https://rpc.elysium.kinetiq.xyz` or a provider endpoint), `PERPS_ADDRESS`, `START_BLOCK` (deploy block), `PRICE_URL` (`https://prices.encipheredfinance.xyz`), `KEEPER_PRIVATE_KEY` (a dedicated wallet holding only a little HYPE for gas; set it in the Railway dashboard yourself). Optional: `HISTORY_GAP_MS`, `MAX_SCAN_REQUESTS` (default 1200), `SCAN_STEP_SECONDS`, `POLL_SECONDS`.
+- Variables: `RPC_URL` (`https://rpc.elysium.kinetiq.xyz` or a provider endpoint), `PERPS_ADDRESS`, `START_BLOCK` (deploy block), `PRICE_URL` (`https://prices.perpsfinance.site`), `KEEPER_PRIVATE_KEY` (a dedicated wallet holding only a little HYPE for gas; set it in the Railway dashboard yourself). Optional: `HISTORY_GAP_MS`, `MAX_SCAN_REQUESTS` (default 1200), `SCAN_STEP_SECONDS`, `POLL_SECONDS`.
 
 Without `KEEPER_PRIVATE_KEY` it runs in dry-run mode and only logs what it would do. Keep it running continuously: it records every signed price it sees, which is how it proves short dips.
 

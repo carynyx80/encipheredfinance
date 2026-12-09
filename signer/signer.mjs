@@ -1,4 +1,4 @@
-// Enciphered Finance price signer.
+// Perps Finance price signer.
 //
 // Every 10 s it reads Hyperliquid's public oracle price for each feed, signs a package
 // (feedId, price with 8 decimals, timestamp in ms) with its signer key(s), stores it, and serves it.

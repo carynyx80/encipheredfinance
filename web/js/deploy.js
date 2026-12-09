@@ -198,7 +198,7 @@ async function render() {
   $('rOpen').href = `app?chain=${S.chainId}&perps=${st.perps}&from=${st.block}`;
   $('rAccept').hidden = !(getAddress(pending) === getAddress(S.account));
   $('rCopy').onclick = async () => {
-    await navigator.clipboard.writeText(`Enciphered Finance on ${net().name} (chain ${S.chainId})\ncontract ${st.perps}\ndeploy block ${st.block}`);
+    await navigator.clipboard.writeText(`Perps Finance on ${net().name} (chain ${S.chainId})\ncontract ${st.perps}\ndeploy block ${st.block}`);
     say('rMsg', 'Copied.');
   };
 }

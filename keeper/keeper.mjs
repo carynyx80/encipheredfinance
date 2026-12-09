@@ -1,4 +1,4 @@
-// Enciphered Finance keeper.
+// Perps Finance keeper.
 // - fills open and close requests the trader's app did not fill (first signed price after the request)
 // - challenges closed positions whose liquidation price was crossed while they were open (earns 5% of margin),
 //   using signed historical prices from the price signer

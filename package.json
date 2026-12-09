@@ -1,8 +1,8 @@
 {
-  "name": "encipheredfinance",
+  "name": "perpsfinance",
   "version": "2.0.0",
   "private": true,
-  "description": "Enciphered Finance: sealed-position perpetuals on Elysium, priced by RedStone",
+  "description": "Perps Finance: sealed-position perpetuals on Elysium",
   "type": "module",
   "scripts": {
     "start": "node scripts/server.mjs",

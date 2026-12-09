@@ -1,4 +1,4 @@
-// Signed prices from the Enciphered price signer (signer/signer.mjs), shared by the web app and keeper.
+// Signed prices from the Perps Finance price signer (signer/signer.mjs), shared by the web app and keeper.
 // No dependencies: runs in browsers and Node 18+.
 
 // Anvil test accounts #7-#9: must match EncipheredPerpsLocal. Local development only.

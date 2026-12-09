@@ -30,7 +30,7 @@
   "rewrites": [
     {
       "source": "/prices/:path*",
-      "destination": "https://prices.encipheredfinance.xyz/:path*"
+      "destination": "https://prices.perpsfinance.site/:path*"
     }
   ]
 }
