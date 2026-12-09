@@ -27,6 +27,41 @@
       ]
     }
   ],
+  "redirects": [
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "www.encipheredfinance.xyz"
+        }
+      ],
+      "destination": "https://www.perpsfinance.site/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "encipheredfinance.xyz"
+        }
+      ],
+      "destination": "https://www.perpsfinance.site/:path*",
+      "permanent": true
+    },
+    {
+      "source": "/:path*",
+      "has": [
+        {
+          "type": "host",
+          "value": "encipheredfinance.vercel.app"
+        }
+      ],
+      "destination": "https://www.perpsfinance.site/:path*",
+      "permanent": true
+    }
+  ],
   "rewrites": [
     {
       "source": "/prices/:path*",
